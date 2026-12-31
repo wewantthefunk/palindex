@@ -563,6 +563,10 @@ def main():
     if len(args) < 1:
         print("Please provide a filename as a command-line argument.")
         return
+    if len(args) > 1:
+        # The shell probably expanded an unquoted pattern into several filenames.
+        print("Search for one pattern at a time, and put it in quotes: '*.md'", file=sys.stderr)
+        sys.exit(1)
 
     target_filename = str(args[0]).lower()
     started_at = time.perf_counter()

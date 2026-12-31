@@ -1,0 +1,18 @@
+#!/bin/sh
+# Search using the API container: palindex [options] 'pattern'
+# "make install" links this into ~/.local/bin so it works from any folder.
+container=${PALINDEX_CONTAINER:-palindex-api}
+
+for arg in "$@"; do
+    if [ "$arg" = --read ]; then
+        # The container can't see your files, so read them from this side.
+        project=$(dirname "$(readlink -f "$0")")
+        exec python3 "$project/find.py" --cache "$@"
+    fi
+done
+
+if [ "$(docker inspect -f '{{.State.Running}}' "$container" 2>/dev/null)" != true ]; then
+    echo "The $container container isn't running. Start it with: make up" >&2
+    exit 1
+fi
+exec docker exec "$container" python find.py --cache "$@"

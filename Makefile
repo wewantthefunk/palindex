@@ -1,4 +1,4 @@
-.PHONY: build index up down search
+.PHONY: build index up down search install
 
 IMAGE := palindex-api
 CONTAINER := palindex-api
@@ -26,6 +26,11 @@ up:
 
 down:
 	@docker stop $(CONTAINER) 2>/dev/null || true
+
+# Make the palindex command available from any folder.
+install:
+	@mkdir -p "$(HOME)/.local/bin"
+	ln -s "$(CURDIR)/palindex" "$(HOME)/.local/bin/palindex"
 
 # Usage: make search PATTERN='*.md' [ARGS=--small]
 export PATTERN

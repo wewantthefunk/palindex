@@ -100,14 +100,16 @@ Then use Docker or Python. Both use the same `data/` folder, so you can switch b
 make build                    # build the image
 make index                    # build the index
 make up                       # start the search API
-make search PATTERN='*.md'    # search
+make install                  # add the palindex command (once)
+palindex '*.md'               # search, from any folder
 make down                     # stop the API
 ```
 
 - **The index is persistent.** `data/` is mounted from your computer, so the index survives stopping, removing or rebuilding the container.
 - **Your folders are mounted read-only**, and only while `make index` runs. Use full paths in `data/list.idx`.
 - **Run `make index` again** after changing `data/list.idx` or your files. If the API is running, it reloads the new index.
-- **Pass options with `ARGS`**, for example `make search PATTERN='*.md' ARGS=--small`. `--read` doesn't work this way, because the API container can't see your files. Run `python3 find.py --cache --read` on your computer instead.
+- **`palindex` takes the same options as `find.py`**, for example `palindex --small '*.md'`. Only `--read` needs Python on your computer, because the API container can't see your files.
+- **`make install`** links the command into `~/.local/bin`, which needs to be on your `PATH`. Without it, use `make search PATTERN='*.md'` from the project folder.
 
 `docker compose up -d --build` also starts the API, once the index exists. Stop it with `docker compose down` before using `make up`.
 
@@ -122,14 +124,14 @@ python3 find.py --info
 
 ### Optional: run from anywhere
 
-To call `find.py` without `cd` into the project directory, add the repo to your `PATH` or symlink the scripts:
+The `palindex` command above needs the Docker API. To call the Python scripts from any directory instead, add the repo to your `PATH` or symlink them:
 
 ```bash
 # Add to PATH (add this line to ~/.bashrc or ~/.zshrc)
 export PATH="$PATH:/path/to/palindex"
 
 # Or symlink into a directory already on your PATH
-ln -s /path/to/palindex/find.py ~/.local/bin/palindex
+ln -s /path/to/palindex/find.py ~/.local/bin/palindex-find
 ln -s /path/to/palindex/index.py ~/.local/bin/palindex-index
 ```
 
@@ -142,7 +144,7 @@ find.py '*.md'
 
 # With symlinks
 palindex-index
-palindex '*.md'
+palindex-find '*.md'
 ```
 
 `list.idx` and the CSV indexes always stay in the project's `data/` folder, wherever you run the commands from. Set `PALINDEX_DATA_DIR` to use a different folder.
