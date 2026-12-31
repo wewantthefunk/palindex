@@ -30,17 +30,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: make build
-      - name: Index the project's own files and the example books
+      - name: Start without any index, then upload and search a CSV file
+        run: |
+          make up
+          curl --silent --show-error --fail --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8080/health
+          curl --silent --show-error --fail -X PUT --data-binary @examples/books.csv 'http://localhost:8080/collections/authors?key=author'
+          test "$(./palindex --in authors --small 'mary*')" = "Mary Shelley"
+      - name: Index files and a CSV file while it runs, then search them
         run: |
           echo "$PWD" > data/list.idx
           make index
           make index-csv CSV=examples/books.csv KEY=title,author
-      - name: Search them through the API container
-        run: |
-          make up
-          curl --silent --show-error --fail --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8080/health
           test "$(./palindex --small 'engine.*')" = "$PWD/engine.py"
           test "$(./palindex --in books --small 'title=*world*' 'author=*wells*')" = "The War of the Worlds"
-          curl --silent --show-error --fail -X PUT --data-binary @examples/books.csv 'http://localhost:8080/collections/authors?key=author'
-          test "$(./palindex --in authors --small 'mary*')" = "Mary Shelley"
           make down

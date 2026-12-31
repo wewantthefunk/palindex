@@ -159,7 +159,7 @@ palindex --in books '*world*'
 - **`palindex` takes the same options as `find.py`**, for example `palindex --small '*.md'`. Only `--read` needs Python on your computer, because the API container can't see your files.
 - **`make install`** links the command into `~/.local/bin`, which needs to be on your `PATH`. Without it, use `make search PATTERN='*.md'` from the project folder.
 
-`docker compose up -d --build` also starts the API, once the index exists. Stop it with `docker compose down` before using `make up`.
+`docker compose up -d --build` also starts the API. Stop it with `docker compose down` before using `make up`.
 
 ## Run with Python
 
@@ -364,13 +364,13 @@ API request → input queue (FIFO) → search workers → output queue → API r
 
 ### Start the service
 
-Build the index first, then start the container:
-
 ```bash
 make build
-make index
+make index    # optional: only needed to search files
 make up
 ```
+
+Without a file index, the service starts anyway and you can add and search CSV collections. If you run `make index` later, the running service picks it up.
 
 The project's `data/` folder is mounted as `/data` inside the API container, so it can save uploaded CSV collections. Nothing else from your computer is mounted, so file indexes are still refreshed with `make index`, not from the page. The container runs as your user.
 

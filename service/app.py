@@ -60,7 +60,10 @@ def create_app():
 
     @app.post("/cache/refresh")
     def cache_refresh():
-        stats = index_cache.refresh()
+        try:
+            stats = index_cache.refresh()
+        except IndexFileError as exc:
+            return jsonify({"error": str(exc)}), 503
         return jsonify({
             "status": "refreshed",
             **stats,
@@ -70,6 +73,8 @@ def create_app():
     def collections():
         return jsonify({
             "collections": list_collections(),
+            # None if there is no file index.
+            "files": len(index_cache.forward_index) if index_cache.is_loaded else None,
             "max_upload_bytes": app.config["MAX_CONTENT_LENGTH"],
         })
 
@@ -182,7 +187,7 @@ def create_app():
             return jsonify({"error": "File searches take one pattern at a time"}), 400
 
         if not index_cache.is_loaded:
-            return jsonify({"error": "Index not loaded"}), 503
+            return jsonify({"error": "No files are indexed yet. Run: make index"}), 503
 
         if not search_broker.started:
             return jsonify({"error": "Search workers not started"}), 503
@@ -203,7 +208,7 @@ def create_app():
 app = create_app()
 
 if __name__ == "__main__":
-    index_cache.load()
+    index_cache.load_if_present()
     search_broker.start()
     app.run(
         host=os.environ.get("HOST", "0.0.0.0"),

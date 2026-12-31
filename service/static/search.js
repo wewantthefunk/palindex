@@ -10,6 +10,7 @@ const [form, scope, text, mode, keys, status, results, head, body, more] = [
 ].map(element);
 
 let collections = [];
+let fileCount = null; // null if no files are indexed
 let maxUploadBytes = Infinity;
 let limit = PAGE_SIZE;
 let running = null; // the AbortController of the search in progress
@@ -164,6 +165,9 @@ function saveToAddress() {
 
 function describeScope() {
   const collection = currentCollection();
+  if (!collection && fileCount === null) {
+    return "No files are indexed yet. Run make index, or add a CSV to search that instead.";
+  }
   if (!collection) return "Type part of a filename.";
   return `${plural(collection.records, "record")} in ${collection.name}. Type to search.`;
 }
@@ -245,6 +249,7 @@ more.addEventListener("click", () => { limit += PAGE_SIZE; search(); });
 async function loadCollections() {
   const data = await getJson("/collections");
   collections = data.collections.filter((item) => !item.error);
+  fileCount = data.files;
   maxUploadBytes = data.max_upload_bytes;
   const chosen = scope.value;
   scope.replaceChildren(new Option("Files", ""), ...collections.map(({ name }) => new Option(name, name)));
@@ -271,6 +276,7 @@ async function start() {
   }
   const wanted = params.get("in");
   if (collections.some(({ name }) => name === wanted)) scope.value = wanted;
+  else if (fileCount === null && collections.length) scope.value = collections[0].name;
   showScope();
   // Keep anything typed while the collections were loading.
   if (!text.value) text.value = params.get("q") ?? "";

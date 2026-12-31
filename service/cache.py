@@ -26,11 +26,16 @@ class IndexCache:
 
     @property
     def is_loaded(self):
-        return bool(self.forward_index and self.reverse_index)
+        return self.loaded_at is not None
 
     def load(self):
         with self._lock.write_lock():
             self._load_unlocked()
+
+    def load_if_present(self):
+        """Load the file index, if there is one. CSV collections work without it."""
+        if os.path.exists(self.forward_path):
+            self.load()
 
     def refresh(self):
         with self._lock.write_lock():

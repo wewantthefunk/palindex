@@ -46,15 +46,21 @@ def indexed_file_count():
     with DiskIndex(FORWARD_PATH) as index:
         return index.count
 
+def print_folders():
+    if not os.path.exists(LIST_PATH):
+        print("none yet")
+        return
+    with open(LIST_PATH, 'r', newline='') as idxfile:
+        for line in idxfile:
+            print(line.rstrip('\n'))
+
 def print_info(verbose=False):
     start = time.perf_counter()
     count = indexed_file_count()
     elapsed = time.perf_counter() - start
 
     print(f"\n{count} total indexed files\n\nFolders Indexed:")
-    with open(LIST_PATH, 'r', newline='') as idxfile:
-        for line in idxfile:
-            print(line.rstrip('\n'))
+    print_folders()
 
     if verbose:
         print()
@@ -129,9 +135,7 @@ def print_info_cache(verbose=False, api_url=DEFAULT_API_URL):
     elapsed = time.perf_counter() - started_at
 
     print(f"\n{cache['forward_files']} total indexed files\n\nFolders Indexed:")
-    with open(LIST_PATH, 'r', newline='') as idxfile:
-        for line in idxfile:
-            print(line.rstrip('\n'))
+    print_folders()
 
     if verbose:
         print()

@@ -32,8 +32,8 @@ index-csv:
 		$(IMAGE) python index.py --csv "/csv/$$(basename "$$CSV")" --key "$$KEY" $${COLLECTION:+--name "$$COLLECTION"}
 
 up:
-	@test -f data/sorted_files.csv || { echo "No index yet. Run: make index"; exit 1; }
-	@head -n 1 data/sorted_files.csv | grep -q '^palindex,v3,' || { echo "The index is in an older format. Run: make index"; exit 1; }
+	@test -f data/sorted_files.csv || echo "No files are indexed yet. To search files as well as CSV collections, run: make index"
+	@test ! -f data/sorted_files.csv || head -n 1 data/sorted_files.csv | grep -q '^palindex,v3,' || { echo "The index is in an older format. Run: make index"; exit 1; }
 	@$(STOP)
 	docker run -d --rm --name $(CONTAINER) \
 		-p 127.0.0.1:$(PORT):8080 \

@@ -86,6 +86,30 @@ class TestApi(unittest.TestCase):
         self.assertEqual(found["results"][0]["author"], "Frank Herbert")
         self.assertEqual(self.titles(pattern="*wells"), ["The Time Machine", "The War of the Worlds"])
 
+    def test_collections_work_without_a_file_index(self):
+        from service import app
+
+        empty = app.index_cache.__class__()
+        empty.forward_path = os.path.join(self.data, "missing")
+        empty.load_if_present()
+        with patch("service.app.index_cache", empty):
+            self.assertIsNone(self.get("/collections")["files"])
+            self.assertEqual(self.titles(pattern="dune"), ["Dune"])
+            self.assertIn("make index", self.get("/search", 503, pattern="a.md")["error"])
+            response = self.client.post("/cache/refresh")
+            self.assertEqual(response.status_code, 503)
+            self.assertIn("No index found", response.json["error"])
+            self.assertFalse(self.get("/health")["index_loaded"])
+
+    def test_file_index_with_no_files_is_not_an_error(self):
+        from service import app
+
+        cache = app.index_cache
+        write_indexes(COLUMNS, [], cache.forward_path, cache.reverse_path, cache.contains_path)
+        self.assertEqual(self.client.post("/cache/refresh").status_code, 200)
+        self.assertEqual(self.get("/search", pattern="*.md")["count"], 0)
+        self.assertEqual(self.get("/collections")["files"], 0)
+
     def test_several_patterns_must_all_match(self):
         both = ["title=*world*", "author=*wells*"]
         self.assertEqual(self.titles(pattern=both), ["The War of the Worlds"])
@@ -100,6 +124,7 @@ class TestApi(unittest.TestCase):
 
     def test_list_collections(self):
         listed = self.get("/collections")
+        self.assertEqual(listed["files"], 3)
         self.assertEqual(listed["max_upload_bytes"], 100 * 1024 * 1024)
         self.assertEqual(listed["collections"], [{
             "name": "books", "records": 12, "keys": ["title", "author"],
