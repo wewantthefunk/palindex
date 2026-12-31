@@ -37,7 +37,8 @@ up:
 	@$(STOP)
 	docker run -d --rm --name $(CONTAINER) \
 		-p 127.0.0.1:$(PORT):8080 \
-		-v "$(CURDIR)/data:/data:ro" \
+		--user "$$(id -u):$$(id -g)" \
+		-v "$(CURDIR)/data:/data" \
 		-e SEARCH_WORKERS=4 \
 		$(IMAGE)
 

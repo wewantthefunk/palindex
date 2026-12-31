@@ -10,6 +10,7 @@ const [form, scope, text, mode, keys, status, results, head, body, more] = [
 ].map(element);
 
 let collections = [];
+let maxUploadBytes = Infinity;
 let limit = PAGE_SIZE;
 let running = null; // the AbortController of the search in progress
 let timer = null;
@@ -36,16 +37,16 @@ function conditions() {
   return found;
 }
 
-async function getJson(url, signal) {
+async function getJson(url, options) {
   let response;
   try {
-    response = await fetch(url, { signal });
+    response = await fetch(url, options);
   } catch (error) {
     if (error.name === "AbortError") throw error;
     throw new Error("Can't reach palindex. Start it with: make up");
   }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || `The search failed (error ${response.status}).`);
+  if (!response.ok) throw new Error(data.error || `Something went wrong (error ${response.status}).`);
   return data;
 }
 
@@ -191,7 +192,7 @@ async function search() {
   const mine = running = new AbortController();
   results.classList.add("stale");
   try {
-    const data = await getJson(`/search?${params}`, mine.signal);
+    const data = await getJson(`/search?${params}`, { signal: mine.signal });
     if (mine.signal.aborted) return;
     showResults(data, searched);
   } catch (error) {
@@ -219,6 +220,7 @@ function showScope() {
     return label;
   }));
   keys.hidden = !several;
+  showManage();
 }
 
 function searchSoon() {
@@ -240,15 +242,33 @@ scope.addEventListener("change", () => {
 });
 more.addEventListener("click", () => { limit += PAGE_SIZE; search(); });
 
+async function loadCollections() {
+  const data = await getJson("/collections");
+  collections = data.collections.filter((item) => !item.error);
+  maxUploadBytes = data.max_upload_bytes;
+  const chosen = scope.value;
+  scope.replaceChildren(new Option("Files", ""), ...collections.map(({ name }) => new Option(name, name)));
+  if (collections.some(({ name }) => name === chosen)) scope.value = chosen;
+}
+
+/* Switch to a collection, or to files if name is empty, with an empty search. */
+function chooseScope(name) {
+  scope.value = name;
+  text.value = "";
+  limit = PAGE_SIZE;
+  clearResults();
+  showScope();
+  search();
+}
+
 async function start() {
   const params = new URLSearchParams(location.search);
   try {
-    collections = (await getJson("/collections")).collections.filter((item) => !item.error);
+    await loadCollections();
   } catch (error) {
     showStatus(error.message, true);
     return;
   }
-  scope.append(...collections.map(({ name }) => new Option(name, name)));
   const wanted = params.get("in");
   if (collections.some(({ name }) => name === wanted)) scope.value = wanted;
   showScope();
@@ -259,4 +279,5 @@ async function start() {
   search();
 }
 
-start();
+// Once collections.js has loaded too.
+document.addEventListener("DOMContentLoaded", start);

@@ -1,5 +1,9 @@
+import csv
 import os
+import shutil
+import tempfile
 import time
+from concurrent.futures.process import BrokenProcessPool
 
 from flask import Flask, jsonify, request
 
@@ -7,10 +11,26 @@ from engine import IndexFileError
 from find import collection_names
 from service.broker import search_broker
 from service.cache import index_cache
-from service.csv_collections import list_collections, search_collection
+from service.csv_collections import (
+    NameTaken,
+    add_collection,
+    delete_collection,
+    export_csv,
+    list_collections,
+    preview_csv,
+    search_collection,
+)
+from service.guard import check_request
 
 def create_app():
     app = Flask(__name__)
+    app.config["MAX_CONTENT_LENGTH"] = int(os.environ.get("MAX_UPLOAD_MB", "100")) * 1024 * 1024
+    app.before_request(check_request)
+
+    @app.errorhandler(413)
+    def too_large(_):
+        megabytes = app.config["MAX_CONTENT_LENGTH"] // 1024 // 1024
+        return jsonify({"error": f"The file is larger than {megabytes} MB."}), 413
 
     @app.get("/")
     def page():
@@ -48,7 +68,74 @@ def create_app():
 
     @app.get("/collections")
     def collections():
-        return jsonify({"collections": list_collections()})
+        return jsonify({
+            "collections": list_collections(),
+            "max_upload_bytes": app.config["MAX_CONTENT_LENGTH"],
+        })
+
+    def no_such_collection(name):
+        return jsonify({"error": f"There is no collection called {name!r}"}), 404
+
+    @app.post("/preview")
+    def preview():
+        """Show the start of a CSV file, sent as the request body."""
+        partial = request.args.get("partial", "").lower() in ("1", "true", "yes")
+        try:
+            return jsonify(preview_csv(request.get_data(), partial))
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+
+    @app.put("/collections/<name>")
+    def collection_put(name):
+        """Index a CSV file, sent as the request body."""
+        keys = [key for key in request.args.getlist("key") if key.strip()]
+        if not keys:
+            return jsonify({"error": "Choose at least one key column"}), 400
+        replace = request.args.get("replace", "").lower() in ("1", "true", "yes")
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".csv") as upload:
+                shutil.copyfileobj(request.stream, upload)
+                upload.flush()
+                skipped = add_collection(name, upload.name, keys, replace)
+        except NameTaken as exc:
+            return jsonify({"error": str(exc)}), 409
+        except (ValueError, csv.Error) as exc:
+            return jsonify({"error": str(exc)}), 400
+        except BrokenProcessPool:
+            return jsonify({"error": "Indexing stopped unexpectedly. The file may need too much memory."}), 500
+        except OSError as exc:
+            return jsonify({"error": f"Could not save the collection: {exc.strerror}"}), 500
+        added = next(item for item in list_collections() if item["name"] == name)
+        return jsonify({**added, "skipped": skipped}), 201
+
+    @app.delete("/collections/<name>")
+    def collection_delete(name):
+        if name not in collection_names():
+            return no_such_collection(name)
+        try:
+            delete_collection(name)
+        except OSError as exc:
+            return jsonify({"error": f"Could not delete the collection: {exc.strerror}"}), 500
+        return jsonify({"deleted": name})
+
+    @app.get("/collections/<name>/csv")
+    def collection_csv(name):
+        if name not in collection_names():
+            return no_such_collection(name)
+        lines = export_csv(name)
+        try:
+            first = next(lines)  # so a broken index is an error, not half a file
+        except IndexFileError as exc:
+            return jsonify({"error": str(exc)}), 503
+
+        def content():
+            yield first.encode("utf-8", "surrogateescape")
+            for line in lines:
+                yield line.encode("utf-8", "surrogateescape")
+
+        response = app.response_class(content(), mimetype="text/csv")
+        response.headers.set("Content-Disposition", "attachment", filename=f"{name}.csv")
+        return response
 
     @app.get("/search")
     @app.post("/search")
@@ -83,7 +170,7 @@ def create_app():
 
         if collection is not None:
             if collection not in collection_names():
-                return jsonify({"error": f"There is no collection called {collection!r}"}), 404
+                return no_such_collection(collection)
             try:
                 return jsonify(search_collection(collection, patterns, limit, verbose))
             except ValueError as exc:  # a key that doesn't exist

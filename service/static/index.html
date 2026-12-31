@@ -7,10 +7,14 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/search.js" defer></script>
+  <script src="/static/collections.js" defer></script>
 </head>
 <body>
   <main>
-    <h1>pal<span>index</span></h1>
+    <header>
+      <h1>pal<span>index</span></h1>
+      <button id="add" type="button">Add CSV</button>
+    </header>
 
     <form id="form" role="search">
       <div class="bar">
@@ -35,7 +39,13 @@
       <div id="keys" class="bar" hidden></div>
     </form>
 
-    <p id="status" role="status"></p>
+    <div class="summary">
+      <p id="status" role="status"></p>
+      <p id="manage" hidden>
+        <a id="download" download>Download CSV</a>
+        <button id="remove" type="button" class="link">Delete collection</button>
+      </p>
+    </div>
     <div id="results" class="table" hidden>
       <table>
         <thead><tr id="head"></tr></thead>
@@ -44,5 +54,35 @@
     </div>
     <button id="more" type="button" hidden>Show more</button>
   </main>
+
+  <dialog id="add-dialog" aria-labelledby="add-title">
+    <form id="add-form">
+      <h2 id="add-title">Add a CSV file</h2>
+      <label class="field">
+        <span>File, with column names on the first line</span>
+        <input id="file" type="file" accept=".csv,text/csv">
+      </label>
+      <p id="file-error" class="error" role="alert"></p>
+
+      <div id="details" hidden>
+        <div id="preview" class="table" tabindex="0" role="region" aria-label="First rows of the file"></div>
+        <fieldset>
+          <legend>Which columns do you want to search?</legend>
+          <div id="key-choices"></div>
+        </fieldset>
+        <label class="field">
+          <span>Collection name</span>
+          <input id="name" maxlength="100" autocomplete="off" spellcheck="false">
+        </label>
+        <p id="name-note"></p>
+      </div>
+
+      <p id="add-status" role="status"></p>
+      <div class="actions">
+        <button id="cancel" type="button">Close</button>
+        <button id="submit" type="submit" class="primary" disabled>Add collection</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>

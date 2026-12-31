@@ -6,7 +6,9 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
-      - ./data:/data:ro
+      - ./data:/data
+    # Whoever owns data/. Set UID and GID if "id -u" and "id -g" are not 1000.
+    user: "${UID:-1000}:${GID:-1000}"
     environment:
       SEARCH_WORKERS: 4
       SEARCH_TIMEOUT: 120

@@ -372,9 +372,11 @@ make index
 make up
 ```
 
-The project's `data/` folder is mounted read-only as `/data` inside the API container. Nothing else from your computer is.
+The project's `data/` folder is mounted as `/data` inside the API container, so it can save uploaded CSV collections. Nothing else from your computer is mounted, so file indexes are still refreshed with `make index`, not from the page. The container runs as your user.
 
 The API has no authentication, so it is published on `127.0.0.1` only. Don't expose it on other interfaces without putting access control in front of it.
+
+Other websites open in your browser can't use it either. Requests have to be addressed to `localhost` or `127.0.0.1`, and requests that change something are refused if they come from another site's page. To use a different address, list it in `ALLOWED_HOSTS`.
 
 ### Search page
 
@@ -383,6 +385,8 @@ Open <http://localhost:8080> after `make up`. Choose files or a CSV collection, 
 - **Match** decides whether your text has to be contained in the name, start it, end it or equal it. You can also type a pattern such as `*.md` yourself.
 - **Collections with several keys** get a box for each key. Everything you fill in has to match.
 - **The search is kept in the address**, so you can reload or bookmark it.
+- **Add CSV** uploads a file. It shows the first rows and lets you choose the columns to search. Uploading under a name you already use replaces that collection.
+- **Download CSV** and **Delete collection** appear when a collection is chosen. A download has the key columns first and the rows sorted by the first key.
 
 The page is plain HTML, CSS and JavaScript in `service/static/`, with no build step and nothing loaded from other sites.
 
@@ -398,6 +402,10 @@ The page is plain HTML, CSS and JavaScript in `service/static/`, with no build s
 | `GET` | `/search?in=<collection>&pattern=<pattern>` | Search a CSV collection, with the same options. Repeat `pattern` to require several matches |
 | `POST` | `/search` | The same as JSON: `{"pattern": "*2d2.png", "verbose": true}`. For collections, `pattern` can be a list |
 | `GET` | `/collections` | List the CSV collections, with their keys, columns and sizes |
+| `PUT` | `/collections/<name>?key=<column>` | Index the CSV file in the request body. Repeat `key` for more keys. Add `replace=1` to replace a collection |
+| `DELETE` | `/collections/<name>` | Delete a collection |
+| `GET` | `/collections/<name>/csv` | Download a collection as CSV |
+| `POST` | `/preview` | Return the columns and first rows of the CSV in the request body |
 
 ### Examples
 
@@ -476,6 +484,15 @@ Both return:
 
 Collections skip the queue and the cache. They are read from disk on each request, so a new or rebuilt collection can be searched straight away, without a refresh.
 
+### Upload a collection
+
+```bash
+curl -X PUT --data-binary @examples/books.csv \
+  'http://localhost:8080/collections/books?key=title&key=author'
+```
+
+The file is indexed in a separate process, so searches keep working meanwhile. The CSV itself isn't kept, only its index.
+
 ### Configuration
 
 Environment variables (set in `docker-compose.yml`, `Makefile`, or `docker run`):
@@ -488,6 +505,8 @@ Environment variables (set in `docker-compose.yml`, `Makefile`, or `docker run`)
 | `INDEX_CONTAINS_PATH` | `/data/contains.idx` | Contains index |
 | `SEARCH_WORKERS` | `4` | Background search worker threads |
 | `SEARCH_TIMEOUT` | `120` | Max seconds to wait for a queued search |
+| `MAX_UPLOAD_MB` | `100` | Largest CSV upload |
+| `ALLOWED_HOSTS` | | Extra addresses the API answers to, separated by commas |
 | `PORT` | `8080` | HTTP port |
 
 The container runs one Gunicorn worker process so the cache and queues are shared in memory. Increase `SEARCH_WORKERS` to process more searches concurrently. `make index` reloads a running API for you. After running `index.py` directly, call `POST /cache/refresh`.

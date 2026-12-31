@@ -82,7 +82,10 @@ def read_csv(path, key):
     return [columns[i] for i in keys + others], rows, len(keys), skipped
 
 def index_csv(path, key, name=None):
-    """Index a CSV file as a collection, separate from the file index."""
+    """Index a CSV file as a collection, separate from the file index.
+
+    Returns the number of rows skipped because their first key is empty.
+    """
     name = name or os.path.splitext(os.path.basename(path))[0]
     try:
         paths = collection_paths(name)
@@ -106,6 +109,7 @@ def index_csv(path, key, name=None):
     print(f"Indexed {len(rows):,} records by {' and '.join(columns[:key_count])}. Search them with: --in {name}")
     if skipped:
         print(f"Skipped {skipped:,} rows with an empty {columns[0]}.")
+    return skipped
 
 def main():
     parser = argparse.ArgumentParser(
