@@ -2,7 +2,17 @@
 
 [![Tests](https://github.com/wewantthefunk/palindex/actions/workflows/tests.yml/badge.svg)](https://github.com/wewantthefunk/palindex/actions/workflows/tests.yml)
 
-Palindex finds files by name. It walks the folders you choose once, saves a sorted index of the filenames, and answers searches from that index instead of the disk. Use it from the command line, or run the optional HTTP API, which keeps the index in memory between searches.
+Palindex searches a lot of data quickly. The data can be the names of all your files, or any other list, such as books and their authors. You choose what to search by, and each match comes back with the rest of its information.
+
+![Searching a list of books for "the" in any key and "wells" in the author](docs/search.png)
+
+The work is done up front. Palindex builds sorted indexes once, so a search only has to look in the right place instead of checking everything. With a real index of one million files, the API returns the first 100 names containing `readme` in about 2 ms.
+
+There are three ways to search:
+
+- **Web page**: results appear as you type.
+- **Command line**: use it in scripts.
+- **HTTP API**: use it from other programs.
 
 ## Why a reversed index?
 
@@ -33,7 +43,7 @@ Searching ...
 
 Put patterns containing `*` in quotes so your shell doesn't expand them first.
 
-## Not just files
+## Searching other data
 
 A filename is only one kind of searchable key. Palindex can also index a CSV file: pick the column to search, and every match comes back with the rest of its row. The repository includes a small list of books to try:
 
@@ -65,7 +75,7 @@ The records are still stored once, sorted by the first key. Each extra key gets 
 
 The index files are sorted, so `find.py` doesn't need to read them into memory. It jumps to the middle of the file, reads one line, decides which half to look in, and repeats. With 500,000 files, that takes about 20 steps, plus reading the matches.
 
-The API works differently: it loads all the indexes once at startup and searches them in memory.
+The API works differently: it loads the file index once at startup and searches it in memory. CSV collections are searched on disk there too.
 
 ## Benchmark
 
@@ -110,7 +120,7 @@ The search itself knows nothing about files. It finds a key and returns the reco
 | `contains_index.py` | The suffix array behind contains searches |
 | `index.py` | Collects the records: one per file in your folders, or one per row of a CSV file |
 | `find.py` | The command line: prints paths, file contents and CSV records |
-| `service/` | The HTTP API |
+| `service/` | The HTTP API and the web page |
 
 ## Requirements
 
@@ -160,6 +170,16 @@ palindex --in books '*world*'
 - **`make install`** links the command into `~/.local/bin`, which needs to be on your `PATH`. Without it, use `make search PATTERN='*.md'` from the project folder.
 
 `docker compose up -d --build` also starts the API. Stop it with `docker compose down` before using `make up`.
+
+### Keep the index fresh
+
+Palindex searches the index, not your disk, so new files appear only after you index again. How often is up to you. A cron job can do it, for example every night at 3:00 (add it with `crontab -e`):
+
+```
+0 3 * * * cd /path/to/palindex && make index
+```
+
+If the API is running, it loads the new index without a restart. CSV collections are refreshed the same way, with `make index-csv` and its options.
 
 ## Run with Python
 
@@ -533,7 +553,6 @@ All are written to `data/`, or to `data/<collection>/` for a CSV file. They are 
 ## Tips
 
 - **Keep `list.idx` focused** — indexing very large trees (e.g. entire home directories or `/usr`) produces huge indexes and slows both indexing and searching.
-- **Re-index when needed** — run `index.py` again after adding folders or when files on disk have changed significantly.
 - **Upgrading from an older index** — if `find.py` says the index is in an older format, or that there is no contains index, run `python3 index.py`, or `make build` and then `make index`.
 
 ## License
