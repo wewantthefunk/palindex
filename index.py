@@ -31,7 +31,6 @@ def index_folders():
         for root, dirs, files in os.walk(SCAN_ROOT + folder):
             location = root[len(SCAN_ROOT):]
             for filename in files:
-                filename = filename.strip().replace('\u202f', '')
                 rows.append((filename, location))
 
     write_indexes(COLUMNS, rows, FORWARD_PATH, REVERSE_PATH, CONTAINS_PATH)

@@ -78,6 +78,22 @@ class TestRunFromAnywhere(unittest.TestCase):
         output = self.run_script(os.path.join(self.install, "find.py"), "--small", "*.md")
         self.assertEqual(output, "/docs/draft.md\n")
 
+    def test_saved_paths_are_the_real_paths(self):
+        """Spaces at the ends of a name and unusual ones (macOS screenshots) are kept."""
+        names = [" leading.md", "trailing.md ", "Screenshot 1.23\u202fPM.md"]
+        for name in names:
+            with open(os.path.join(self.docs, name), "w") as handle:
+                handle.write("found me")
+        self.write_list(self.docs + "\n")
+        self.run_script(os.path.join(self.install, "index.py"))
+        find = os.path.join(self.install, "find.py")
+        for name in names:
+            with self.subTest(name=name):
+                self.assertEqual(
+                    self.run_script(find, "--small", name), os.path.join(self.docs, name) + "\n"
+                )
+                self.assertIn("found me", self.run_script(find, "--read", name))
+
     def test_data_dir_can_be_changed(self):
         other = self.make_dir("other")
         with open(os.path.join(other, "list.idx"), "w") as handle:
