@@ -36,6 +36,9 @@ SCAN_RATIO = 4
 INDEX_MAGIC = ["palindex", "v3"]
 INDEX_ENCODING = {"encoding": "utf-8", "errors": "surrogateescape"}
 
+# Python's csv module refuses values over 128 KB by default. Allow long ones.
+csv.field_size_limit(2**31 - 1)
+
 ESCAPES = {"\\": "\\\\", "\n": "\\n", "\r": "\\r"}
 UNESCAPES = {escaped: char for char, escaped in ESCAPES.items()}
 
@@ -178,6 +181,7 @@ class DiskIndex:
         except IndexFileError:
             self.data.close()
             raise
+        self.columns = self.fields(columns)
 
     def __enter__(self):
         return self
@@ -190,9 +194,12 @@ class DiskIndex:
         newline = self.data.find(b"\n", position)
         return len(self.data) if newline == -1 else newline + 1
 
-    def record(self, line_start):
+    def fields(self, line_start):
         line = self.data[line_start:self.line_end(line_start)].decode(**INDEX_ENCODING)
-        return self.make(map(unescape_field, next(csv.reader([line]))))
+        return list(map(unescape_field, next(csv.reader([line]))))
+
+    def record(self, line_start):
+        return self.make(self.fields(line_start))
 
     def records_at(self, pointers):
         """Follow (byte offset, row number, row count) pointers to their records."""
@@ -425,12 +432,13 @@ def search_disk(pattern, forward_path, reverse_path, contains_path, make=tuple):
                     return None
                 found = reverse.search_sorted(term[::-1], prefix=True)
                 records = forward.records_at(pointer[1:] for pointer in found.files)
-                return SearchStats(records, found.comparisons, False), forward.count
+                return SearchStats(records, found.comparisons, False), forward.count, forward.columns
 
-        stats, count = until_matching(search_pair)
+        stats, count, columns = until_matching(search_pair)
     else:
         with DiskIndex(forward_path, make) as forward:
             count = forward.count
+            columns = forward.columns
             if kind == "contains":
                 stats = None
                 contains_index = ContainsIndex.open(contains_path, forward.build_id)
@@ -446,4 +454,5 @@ def search_disk(pattern, forward_path, reverse_path, contains_path, make=tuple):
 
     result = build_search_result(pattern, term, stats, count)
     result["contains_missing"] = contains_missing
+    result["columns"] = columns
     return result

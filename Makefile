@@ -1,4 +1,4 @@
-.PHONY: build index up down search install
+.PHONY: build index index-csv up down search install
 
 IMAGE := palindex-api
 CONTAINER := palindex-api
@@ -21,6 +21,15 @@ index:
 		&& echo "Reloaded the index in the running API." \
 		|| { echo "The index was built, but the running API couldn't load it. Run: make up"; exit 1; }; \
 	fi
+
+# Usage: make index-csv CSV=examples/books.csv KEY=title [COLLECTION=books]
+export CSV KEY COLLECTION
+index-csv:
+	@test -f "$$CSV" && test -n "$$KEY" || { echo "Usage: make index-csv CSV=examples/books.csv KEY=title [COLLECTION=books]"; exit 1; }
+	@docker run --rm --network none --user "$$(id -u):$$(id -g)" \
+		--mount "type=bind,src=$(CURDIR)/data,dst=/data" \
+		--mount "type=bind,src=$$(realpath "$$CSV"),dst=/csv/$$(basename "$$CSV"),readonly" \
+		$(IMAGE) python index.py --csv "/csv/$$(basename "$$CSV")" --key "$$KEY" $${COLLECTION:+--name "$$COLLECTION"}
 
 up:
 	@test -f data/sorted_files.csv || { echo "No index yet. Run: make index"; exit 1; }

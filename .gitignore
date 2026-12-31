@@ -9,3 +9,4 @@
 release.sh
 __pycache__/
 !requirements.txt
+!examples/*.csv

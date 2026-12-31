@@ -31,6 +31,24 @@ Searching ...
 
 Put patterns containing `*` in quotes so your shell doesn't expand them first.
 
+## Not just files
+
+A filename is only one kind of searchable key. Palindex can also index a CSV file: pick the column to search, and every match comes back with the rest of its row. The repository includes a small list of books to try:
+
+```console
+$ python3 index.py --csv examples/books.csv --key title
+Indexed 12 records by title. Search them with: --in books
+$ python3 find.py --in books '*machine'
+The Time Machine
+  author: H. G. Wells
+  year: 1895
+  description: An inventor travels to the year 802,701 and finds humanity split in two.
+
+1 record found.
+```
+
+Each CSV file becomes a separate collection in its own folder, such as `data/books/`, so it never touches the file index.
+
 ## Searching without loading the index
 
 The index files are sorted, so `find.py` doesn't need to read them into memory. It jumps to the middle of the file, reads one line, decides which half to look in, and repeats. With 500,000 files, that takes about 20 steps, plus reading the matches.
@@ -78,8 +96,8 @@ The search itself knows nothing about files. It finds a key and returns the reco
 |--------|-----|
 | `engine.py` | Builds, reads and searches the indexes, for any records with a text key |
 | `contains_index.py` | The suffix array behind contains searches |
-| `index.py` | Walks folders and hands the engine one record per file: filename and folder |
-| `find.py` | The command line: prints paths and file contents |
+| `index.py` | Collects the records: one per file in your folders, or one per row of a CSV file |
+| `find.py` | The command line: prints paths, file contents and CSV records |
 | `service/` | The HTTP API |
 
 ## Requirements
@@ -114,6 +132,13 @@ make up                       # start the search API
 make install                  # add the palindex command (once)
 palindex '*.md'               # search, from any folder
 make down                     # stop the API
+```
+
+To index and search a CSV file:
+
+```bash
+make index-csv CSV=examples/books.csv KEY=title
+palindex --in books '*world*'
 ```
 
 - **The index is persistent.** `data/` is mounted from your computer, so the index survives stopping, removing or rebuilding the container.
@@ -196,7 +221,21 @@ The forward index has the columns `Search`, `Filename` and `Folder Location`. Th
 python3 index.py
 ```
 
-No command-line arguments. Indexing large trees can take a while and produce large index files.
+Indexing large trees can take a while and produce large index files.
+
+#### Index a CSV file (`--csv`)
+
+```bash
+python3 index.py --csv examples/books.csv --key title
+python3 index.py --csv examples/books.csv --key author --name authors
+```
+
+- **`--key`** is the column to search by. Its values don't have to be unique.
+- **`--name`** is what to call the collection. The default is the CSV's filename without its extension.
+- **The file must be UTF-8**, with column names on the first line and the same number of values in every row. Rows with an empty key are skipped and counted.
+- **Run it again** after the CSV changes. It replaces that collection, and only once the new index is complete.
+
+With Docker, use `make index-csv CSV=<file> KEY=<column>`, plus `COLLECTION=<name>` if you want a different name.
 
 ### `find.py` — search the index
 
@@ -272,6 +311,18 @@ Print only the full path for each match, one per line. When `--small` is used, `
 python3 find.py --small requirements.txt
 python3 find.py --cache --small 'readme*'
 ```
+
+#### Search a CSV collection (`--in`)
+
+```bash
+python3 find.py --in books 'the*'
+python3 find.py --in books --small '*world*'
+python3 find.py --in books --info
+```
+
+All four search types work. Only the key column is searched, and `--small` prints only the key. `--read` is for files, so it doesn't work here.
+
+Collections are always searched on disk, even with `--cache` or the `palindex` command, because the API holds only the file index.
 
 ## Web API (Docker)
 
@@ -386,7 +437,7 @@ The container runs one Gunicorn worker process so the cache and queues are share
 | `rev_sorted_files.csv` | `index.py` | Reverse-sorted filename index |
 | `contains.idx` | `index.py` | Sorted windows of every filename |
 
-All are written to `data/`. They are listed in `.gitignore` and are meant to be generated locally.
+All are written to `data/`, or to `data/<collection>/` for a CSV file. They are listed in `.gitignore` and are meant to be generated locally.
 
 ## Tips
 

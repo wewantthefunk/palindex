@@ -186,7 +186,7 @@ class TestExecuteSearch(unittest.TestCase):
 
 class TestParseArgs(unittest.TestCase):
     def test_verbose_flag(self):
-        verbose, use_cache, read_files, small_output, api_url, args = parse_args(["find.py", "--verbose", "*2d2.png"])
+        verbose, use_cache, read_files, small_output, api_url, collection, args = parse_args(["find.py", "--verbose", "*2d2.png"])
         self.assertTrue(verbose)
         self.assertFalse(use_cache)
         self.assertFalse(read_files)
@@ -195,32 +195,32 @@ class TestParseArgs(unittest.TestCase):
         self.assertEqual(args, ["*2d2.png"])
 
     def test_verbose_short_flag(self):
-        verbose, use_cache, read_files, small_output, api_url, args = parse_args(["find.py", "-v", "readme.md"])
+        verbose, use_cache, read_files, small_output, api_url, collection, args = parse_args(["find.py", "-v", "readme.md"])
         self.assertTrue(verbose)
         self.assertFalse(use_cache)
         self.assertEqual(args, ["readme.md"])
 
     def test_cache_flag(self):
-        verbose, use_cache, read_files, small_output, api_url, args = parse_args(["find.py", "--cache", "*2d2.png"])
+        verbose, use_cache, read_files, small_output, api_url, collection, args = parse_args(["find.py", "--cache", "*2d2.png"])
         self.assertFalse(verbose)
         self.assertTrue(use_cache)
         self.assertEqual(args, ["*2d2.png"])
 
     def test_cache_and_verbose(self):
-        verbose, use_cache, read_files, small_output, api_url, args = parse_args(["find.py", "--cache", "-v", "readme*"])
+        verbose, use_cache, read_files, small_output, api_url, collection, args = parse_args(["find.py", "--cache", "-v", "readme*"])
         self.assertTrue(verbose)
         self.assertTrue(use_cache)
         self.assertEqual(args, ["readme*"])
 
     def test_read_flag(self):
-        verbose, use_cache, read_files, small_output, api_url, args = parse_args(["find.py", "--read", "readme.md"])
+        verbose, use_cache, read_files, small_output, api_url, collection, args = parse_args(["find.py", "--read", "readme.md"])
         self.assertFalse(verbose)
         self.assertFalse(use_cache)
         self.assertTrue(read_files)
         self.assertEqual(args, ["readme.md"])
 
     def test_small_flag(self):
-        verbose, use_cache, read_files, small_output, api_url, args = parse_args(["find.py", "--small", "readme.md"])
+        verbose, use_cache, read_files, small_output, api_url, collection, args = parse_args(["find.py", "--small", "readme.md"])
         self.assertFalse(verbose)
         self.assertFalse(use_cache)
         self.assertFalse(read_files)
@@ -228,7 +228,7 @@ class TestParseArgs(unittest.TestCase):
         self.assertEqual(args, ["readme.md"])
 
     def test_url_flag(self):
-        verbose, use_cache, read_files, small_output, api_url, args = parse_args([
+        verbose, use_cache, read_files, small_output, api_url, collection, args = parse_args([
             "find.py", "--cache", "--url", "http://api.example:9000", "readme.md"
         ])
         self.assertTrue(use_cache)
@@ -236,7 +236,7 @@ class TestParseArgs(unittest.TestCase):
         self.assertEqual(args, ["readme.md"])
 
     def test_pattern_only(self):
-        verbose, use_cache, read_files, small_output, api_url, args = parse_args(["find.py", "readme.md"])
+        verbose, use_cache, read_files, small_output, api_url, collection, args = parse_args(["find.py", "readme.md"])
         self.assertFalse(verbose)
         self.assertFalse(use_cache)
         self.assertFalse(read_files)

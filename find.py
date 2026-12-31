@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -21,6 +22,25 @@ REVERSE_PATH = os.path.join(DATA_DIR, 'rev_sorted_files.csv')
 CONTAINS_PATH = os.path.join(DATA_DIR, 'contains.idx')
 
 DEFAULT_API_URL = os.environ.get("PALINDEX_API_URL", "http://localhost:8080")
+
+def collection_paths(name):
+    """Return the index paths of a collection: records from a CSV file, not files."""
+    if not re.fullmatch(r"\w[\w.-]*", name):
+        raise ValueError(
+            f"{name!r} can't be used as a collection name. "
+            "Use letters, digits, dots, dashes and underscores."
+        )
+    folder = os.path.join(DATA_DIR, name)
+    return tuple(
+        os.path.join(folder, os.path.basename(path))
+        for path in (FORWARD_PATH, REVERSE_PATH, CONTAINS_PATH)
+    )
+
+def collection_names():
+    return sorted(
+        entry.name for entry in os.scandir(DATA_DIR)
+        if os.path.exists(os.path.join(entry.path, os.path.basename(FORWARD_PATH)))
+    ) if os.path.isdir(DATA_DIR) else []
 
 def indexed_file_count():
     with DiskIndex(FORWARD_PATH) as index:
@@ -48,6 +68,7 @@ def parse_args(argv):
     read_files = False
     small_output = False
     api_url = DEFAULT_API_URL
+    collection = None
     args = []
     index = 1
     while index < len(argv):
@@ -66,10 +87,16 @@ def parse_args(argv):
                 sys.exit(1)
             api_url = argv[index + 1]
             index += 1
+        elif arg == '--in':
+            if index + 1 >= len(argv):
+                print("Error: --in requires a collection name.", file=sys.stderr)
+                sys.exit(1)
+            collection = argv[index + 1]
+            index += 1
         else:
             args.append(arg)
         index += 1
-    return verbose, use_cache, read_files, small_output, api_url, args
+    return verbose, use_cache, read_files, small_output, api_url, collection, args
 
 def api_get(url):
     try:
@@ -112,16 +139,28 @@ def print_info_cache(verbose=False, api_url=DEFAULT_API_URL):
         print("Binary comparisons: n/a")
         print(f"Total time: {elapsed:.3f}s")
 
-def print_match(folder, filename, match_term):
-    print(f"{folder}/", end='')
-    starts = get_occurrences(filename.lower(), match_term)
+def highlight(text, match_term):
+    """Return text with every occurrence of match_term in red."""
+    parts = []
     start = 0
-    for index in starts:
-        print(filename[start:index], end="")
-        print("\033[91m" + filename[index:index + len(match_term)] + "\033[00m", end='')
-        start = index + len(match_term)
+    for index in get_occurrences(text.lower(), match_term):
+        end = index + len(match_term)
+        parts += [text[start:index], "\033[91m", text[index:end], "\033[00m"]
+        start = end
+    return "".join(parts) + text[start:]
 
-    print(filename[start:])
+def print_match(folder, filename, match_term):
+    print(f"{folder}/{highlight(filename, match_term)}")
+
+def print_records(columns, records, match_term):
+    """Print each record's key, with its other values indented below it."""
+    for record in records:
+        print(highlight(record[1], match_term))
+        for column, value in zip(columns[2:], record[2:]):
+            if value:
+                print(f"  {column}: " + "\n    ".join(value.splitlines()))
+        print()
+    print(f"{len(records)} {'record' if len(records) == 1 else 'records'} found.")
 
 def print_search_results(found_file, match_term):
     for file_data in found_file:
@@ -133,9 +172,9 @@ def print_search_results(found_file, match_term):
     else:
         print(f"{len(found_file)} files found.")
 
-def print_small_results(paths):
+def print_small_results(paths, label="files"):
     if not paths:
-        print("0 files found.")
+        print(f"0 {label} found.")
         return
 
     for path in paths:
@@ -223,17 +262,49 @@ def file_to_dict(file_data):
         "path": f"{file_data.folder_location}/{file_data.filename}",
     }
 
-def print_verbose_stats(files_searched, stats, elapsed):
+def print_verbose_stats(files_searched, stats, elapsed, label="Files"):
     print()
-    print(f"Files searched: {files_searched:,}")
+    print(f"{label} searched: {files_searched:,}")
     if stats.linear_scan:
         print(f"Binary comparisons: n/a (linear scan, {stats.comparisons:,} comparisons)")
     else:
         print(f"Binary comparisons: {stats.comparisons:,}")
     print(f"Total time: {elapsed:.3f}s")
 
+def warn_if_contains_missing(search_result):
+    if search_result["contains_missing"]:
+        print("No contains index, so this was a full scan. Rebuild the index to fix that.", file=sys.stderr)
+
+def search_collection(name, pattern, verbose=False, small_output=False):
+    """Search a collection on disk. The API only holds the file index."""
+    started_at = time.perf_counter()
+    if name not in collection_names():
+        known = ", ".join(collection_names()) or "none yet"
+        print(f"There is no collection called {name!r}. Collections: {known}", file=sys.stderr)
+        sys.exit(1)
+    paths = collection_paths(name)
+
+    if pattern.lower() == "--info":
+        with DiskIndex(paths[0]) as index:
+            print(f"\n{index.count} records in {name}\n")
+            print(f"Searched by: {index.columns[1]}")
+            print(f"Also holds: {', '.join(index.columns[2:]) or 'nothing else'}")
+        return
+
+    result = search_disk(pattern, *paths)
+    warn_if_contains_missing(result)
+    records = result["results"]
+    if small_output:
+        # One line each, even if a key has a line break in it.
+        print_small_results([" ".join(record[1].splitlines()) for record in records], "records")
+        return
+    print_records(result["columns"], records, result["match_term"])
+    if verbose:
+        elapsed = time.perf_counter() - started_at
+        print_verbose_stats(result["files_searched"], result["stats"], elapsed, "Records")
+
 def main():
-    verbose, use_cache, read_files, small_output, api_url, args = parse_args(sys.argv)
+    verbose, use_cache, read_files, small_output, api_url, collection, args = parse_args(sys.argv)
     if read_files or small_output:
         verbose = False
 
@@ -244,6 +315,13 @@ def main():
         # The shell probably expanded an unquoted pattern into several filenames.
         print("Search for one pattern at a time, and put it in quotes: '*.md'", file=sys.stderr)
         sys.exit(1)
+
+    if collection is not None:
+        if read_files:
+            print("--read only works for files, not with --in.", file=sys.stderr)
+            sys.exit(1)
+        search_collection(collection, args[0], verbose, small_output)
+        return
 
     target_filename = str(args[0]).lower()
     started_at = time.perf_counter()
@@ -272,8 +350,7 @@ def main():
     search_result = search_disk(
         args[0], FORWARD_PATH, REVERSE_PATH, CONTAINS_PATH, make=FileData._make
     )
-    if search_result["contains_missing"]:
-        print("No contains index, so this was a full scan. Rebuild the index to fix that.", file=sys.stderr)
+    warn_if_contains_missing(search_result)
     found_file = search_result["results"]
     stats = search_result["stats"]
     files_searched = search_result["files_searched"]
