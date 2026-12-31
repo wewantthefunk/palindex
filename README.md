@@ -340,7 +340,7 @@ All four search types work. If the collection has several keys:
 
 Only key columns are searched. `--small` prints only the first key, and results are in its order. `--read` is for files, so it doesn't work here.
 
-Collections are always searched on disk, even with `--cache` or the `palindex` command, because the API holds only the file index.
+Collections are always searched on disk, even with `--cache` or the `palindex` command. They are also available over HTTP: see [Search a collection](#search-a-collection).
 
 ## Web API (Docker)
 
@@ -383,8 +383,10 @@ The API has no authentication, so it is published on `127.0.0.1` only. Don't exp
 | `GET` | `/health` | Service health, index status, worker count |
 | `GET` | `/cache` | Index cache and broker queue stats |
 | `POST` | `/cache/refresh` | Reload CSV indexes into memory |
-| `GET` | `/search?pattern=<pattern>` | Search with optional `verbose=true` |
-| `POST` | `/search` | JSON body: `{"pattern": "*2d2.png", "verbose": true}` |
+| `GET` | `/search?pattern=<pattern>` | Search files, with optional `verbose=true` and `limit=<number>` |
+| `GET` | `/search?in=<collection>&pattern=<pattern>` | Search a CSV collection, with the same options. Repeat `pattern` to require several matches |
+| `POST` | `/search` | The same as JSON: `{"pattern": "*2d2.png", "verbose": true}`. For collections, `pattern` can be a list |
+| `GET` | `/collections` | List the CSV collections, with their keys, columns and sizes |
 
 ### Examples
 
@@ -429,7 +431,39 @@ Example response:
 }
 ```
 
-With `verbose=true`, a `stats` object is included with `files_searched`, `comparisons`, `linear_scan`, and `elapsed_seconds`.
+With `verbose=true`, a `stats` object is included with `files_searched`, `comparisons`, `linear_scan`, and `elapsed_seconds`. With `limit`, `count` is still the total number of matches.
+
+### Search a collection
+
+```bash
+curl 'http://localhost:8080/search?in=books&pattern=title=*world*&pattern=author=*wells*'
+
+curl -X POST http://localhost:8080/search \
+  -H 'Content-Type: application/json' \
+  -d '{"in": "books", "pattern": ["title=*world*", "author=*wells*"]}'
+```
+
+Both return:
+
+```json
+{
+  "in": "books",
+  "patterns": ["title=*world*", "author=*wells*"],
+  "keys": ["title", "author"],
+  "columns": ["title", "author", "year", "description"],
+  "count": 1,
+  "results": [
+    {
+      "title": "The War of the Worlds",
+      "author": "H. G. Wells",
+      "year": "1898",
+      "description": "Martians land in England, and no human weapon can stop them."
+    }
+  ]
+}
+```
+
+Collections skip the queue and the cache. They are read from disk on each request, so a new or rebuilt collection can be searched straight away, without a refresh.
 
 ### Configuration
 

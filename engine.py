@@ -527,12 +527,13 @@ def parse_condition(text, keys):
         )
     return None, text
 
-def search_keys(texts, key_paths):
+def search_keys(texts, key_paths, limit=None):
     """Find the records that meet every condition, such as "*wells*" or "title=dune".
 
     key_paths(number) returns the three index paths of a key, the first being 0.
     Every match is turned into its record's byte offset in the forward index, so
-    matches from different keys can be combined before any record is read.
+    matches from different keys can be combined before any record is read. With a
+    limit, only that many records are read, but all matches are still counted.
     """
     def search():
         with DiskIndex(key_paths(0)[0]) as forward:
@@ -561,11 +562,12 @@ def search_keys(texts, key_paths):
                     contains_missing |= missing
                 wanted = offsets if wanted is None else wanted & offsets
 
-            records = [forward.record(offset) for offset in sorted(wanted)]
+            records = [forward.record(offset) for offset in sorted(wanted)[:limit]]
             return {
                 "keys": keys,
                 "columns": forward.columns,
                 "conditions": conditions,
+                "count": len(wanted),
                 "results": records,
                 "stats": SearchStats(records, comparisons, linear_scan),
                 "files_searched": forward.count,
