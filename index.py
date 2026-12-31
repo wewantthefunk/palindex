@@ -1,5 +1,12 @@
+#!/usr/bin/env python3
 import os
 import csv
+
+# Resolve symlinks so the index is found from any working directory.
+BASE_DIR = os.path.dirname(os.path.realpath(__file__))
+LIST_PATH = os.path.join(BASE_DIR, 'list.idx')
+FORWARD_PATH = os.path.join(BASE_DIR, 'sorted_files.csv')
+REVERSE_PATH = os.path.join(BASE_DIR, 'rev_sorted_files.csv')
 
 class FileData:
     def __init__(self, search_file_name, filename, folder_location):
@@ -18,8 +25,11 @@ def quick_sort(files):
         return quick_sort(left) + middle + quick_sort(right)
 
 def main():
-    with open('list.idx', 'r') as f:
-        folders = [line.strip() for line in f.readlines()]
+    with open(LIST_PATH, 'r') as f:
+        folders = [
+            os.path.normpath(os.path.join(BASE_DIR, line.strip()))
+            for line in f if line.strip()
+        ]
         
     file_list = []
     rev_file_list = []
@@ -36,7 +46,7 @@ def main():
     sorted_files = quick_sort(file_list)
     rev_sorted_files = quick_sort(rev_file_list)
 
-    with open('sorted_files.csv', 'w', newline='') as csvfile:
+    with open(FORWARD_PATH, 'w', newline='') as csvfile:
         fieldnames = ['Search', 'Filename', 'Folder Location']
         writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
 
@@ -44,7 +54,7 @@ def main():
         for file in sorted_files:
             writer.writerow({'Search': file.search_file_name, 'Filename': file.filename, 'Folder Location': file.folder_location})
 
-    with open('rev_sorted_files.csv', 'w', newline='') as csvfile:
+    with open(REVERSE_PATH, 'w', newline='') as csvfile:
         fieldnames = ['Search', 'Filename', 'Folder Location']
         writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
 

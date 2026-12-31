@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 import csv
 import json
 import os
@@ -10,6 +11,12 @@ from collections import namedtuple
 
 FileData = namedtuple('FileData', ['search_file_name', 'filename', 'folder_location'])
 SearchStats = namedtuple('SearchStats', ['files', 'comparisons', 'linear_scan'])
+
+# Resolve symlinks so the index is found from any working directory.
+BASE_DIR = os.path.dirname(os.path.realpath(__file__))
+LIST_PATH = os.path.join(BASE_DIR, 'list.idx')
+FORWARD_PATH = os.path.join(BASE_DIR, 'sorted_files.csv')
+REVERSE_PATH = os.path.join(BASE_DIR, 'rev_sorted_files.csv')
 
 DEFAULT_API_URL = os.environ.get("PALINDEX_API_URL", "http://localhost:8080")
 
@@ -24,7 +31,7 @@ def load_index(path):
     return records
 
 def indexed_file_count():
-    with open('sorted_files.csv', 'r') as csvfile:
+    with open(FORWARD_PATH, 'r') as csvfile:
         return sum(1 for _ in csvfile) - 1
 
 def print_info(verbose=False):
@@ -33,7 +40,7 @@ def print_info(verbose=False):
     elapsed = time.perf_counter() - start
 
     print(f"\n{count} total indexed files\n\nFolders Indexed:")
-    with open('list.idx', 'r', newline='') as idxfile:
+    with open(LIST_PATH, 'r', newline='') as idxfile:
         for line in idxfile:
             print(line.rstrip('\n'))
 
@@ -103,7 +110,7 @@ def print_info_cache(verbose=False, api_url=DEFAULT_API_URL):
     elapsed = time.perf_counter() - started_at
 
     print(f"\n{cache['forward_files']} total indexed files\n\nFolders Indexed:")
-    with open('list.idx', 'r', newline='') as idxfile:
+    with open(LIST_PATH, 'r', newline='') as idxfile:
         for line in idxfile:
             print(line.rstrip('\n'))
 
@@ -405,10 +412,10 @@ def main():
     )
 
     if suffix_search:
-        rev_file_list = load_index('rev_sorted_files.csv')
+        rev_file_list = load_index(REVERSE_PATH)
         search_result = execute_search(args[0], [], rev_file_list)
     else:
-        file_list = load_index('sorted_files.csv')
+        file_list = load_index(FORWARD_PATH)
         search_result = execute_search(args[0], file_list, [])
 
     found_file = search_result["results"]

@@ -95,7 +95,19 @@ ln -s /path/to/palindex/find.py ~/.local/bin/palindex
 ln -s /path/to/palindex/index.py ~/.local/bin/palindex-index
 ```
 
-When using symlinks, run the scripts from the project directory the first time so `list.idx` and the CSV indexes are created in the right place. Alternatively, keep a dedicated clone as your index location and always run commands from there.
+Then, from any directory:
+
+```bash
+# With PATH
+index.py
+find.py '*.md'
+
+# With symlinks
+palindex-index
+palindex '*.md'
+```
+
+`list.idx` and the CSV indexes always stay in the project directory, wherever you run the commands from.
 
 ## Quick start
 
@@ -112,7 +124,7 @@ python3 find.py *.py
 python3 find.py --info
 ```
 
-Run both scripts from the project directory — they read and write files relative to the current working directory.
+Both scripts read and write `list.idx` and the CSV indexes in the project directory, not the current working directory.
 
 ## Configuration: `list.idx`
 
@@ -120,6 +132,8 @@ A plain-text file with one root directory per line. Both scripts use it:
 
 - `index.py` walks each listed directory recursively.
 - `find.py --info` prints the configured folders.
+
+Relative paths are resolved from the project directory.
 
 Example:
 
