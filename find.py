@@ -9,7 +9,7 @@ import urllib.parse
 import urllib.request
 from collections import namedtuple
 
-from engine import DiskIndex, IndexFileError, search_disk
+from engine import DiskIndex, IndexFileError, matches, parse_pattern, search_disk, search_keys
 
 FileData = namedtuple('FileData', ['search_file_name', 'filename', 'folder_location'])
 
@@ -23,16 +23,16 @@ CONTAINS_PATH = os.path.join(DATA_DIR, 'contains.idx')
 
 DEFAULT_API_URL = os.environ.get("PALINDEX_API_URL", "http://localhost:8080")
 
-def collection_paths(name):
-    """Return the index paths of a collection: records from a CSV file, not files."""
+def collection_paths(name, key=0):
+    """Return the index paths for one key of a collection of CSV records."""
     if not re.fullmatch(r"\w[\w.-]*", name):
         raise ValueError(
             f"{name!r} can't be used as a collection name. "
             "Use letters, digits, dots, dashes and underscores."
         )
-    folder = os.path.join(DATA_DIR, name)
+    prefix = f"key{key + 1}_" if key else ""
     return tuple(
-        os.path.join(folder, os.path.basename(path))
+        os.path.join(DATA_DIR, name, prefix + os.path.basename(path))
         for path in (FORWARD_PATH, REVERSE_PATH, CONTAINS_PATH)
     )
 
@@ -139,24 +139,35 @@ def print_info_cache(verbose=False, api_url=DEFAULT_API_URL):
         print("Binary comparisons: n/a")
         print(f"Total time: {elapsed:.3f}s")
 
-def highlight(text, match_term):
-    """Return text with every occurrence of match_term in red."""
+def highlight(text, *match_terms):
+    """Return text with every occurrence of the match terms in red."""
+    spans = sorted(
+        (start, start + len(term))
+        for term in match_terms for start in get_occurrences(text.lower(), term)
+    )
     parts = []
-    start = 0
-    for index in get_occurrences(text.lower(), match_term):
-        end = index + len(match_term)
-        parts += [text[start:index], "\033[91m", text[index:end], "\033[00m"]
-        start = end
-    return "".join(parts) + text[start:]
+    position = 0
+    for start, end in spans:
+        start = max(start, position)  # terms can overlap
+        if start < end:
+            parts += [text[position:start], "\033[91m", text[start:end], "\033[00m"]
+            position = end
+    return "".join(parts) + text[position:]
 
 def print_match(folder, filename, match_term):
     print(f"{folder}/{highlight(filename, match_term)}")
 
-def print_records(columns, records, match_term):
-    """Print each record's key, with its other values indented below it."""
+def print_records(columns, records, conditions, key_count):
+    """Print each record's first key, with its other values indented below it."""
     for record in records:
-        print(highlight(record[1], match_term))
-        for column, value in zip(columns[2:], record[2:]):
+        values = list(record[1:])
+        for key in range(key_count):
+            values[key] = highlight(values[key], *(
+                parse_pattern(pattern)[1] for only_key, pattern in conditions
+                if only_key in (None, key) and matches(pattern, values[key])
+            ))
+        print(values[0])
+        for column, value in zip(columns[2:], values[1:]):
             if value:
                 print(f"  {column}: " + "\n    ".join(value.splitlines()))
         print()
@@ -275,30 +286,34 @@ def warn_if_contains_missing(search_result):
     if search_result["contains_missing"]:
         print("No contains index, so this was a full scan. Rebuild the index to fix that.", file=sys.stderr)
 
-def search_collection(name, pattern, verbose=False, small_output=False):
+def search_collection(name, patterns, verbose=False, small_output=False):
     """Search a collection on disk. The API only holds the file index."""
     started_at = time.perf_counter()
     if name not in collection_names():
         known = ", ".join(collection_names()) or "none yet"
         print(f"There is no collection called {name!r}. Collections: {known}", file=sys.stderr)
         sys.exit(1)
-    paths = collection_paths(name)
 
-    if pattern.lower() == "--info":
-        with DiskIndex(paths[0]) as index:
+    if "--info" in patterns:
+        with DiskIndex(collection_paths(name)[0]) as index:
+            first_other = index.key_count + 1
             print(f"\n{index.count} records in {name}\n")
-            print(f"Searched by: {index.columns[1]}")
-            print(f"Also holds: {', '.join(index.columns[2:]) or 'nothing else'}")
+            print(f"Searched by: {', '.join(index.columns[1:first_other])}")
+            print(f"Also holds: {', '.join(index.columns[first_other:]) or 'nothing else'}")
         return
 
-    result = search_disk(pattern, *paths)
+    try:
+        result = search_keys(patterns, lambda key: collection_paths(name, key))
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        sys.exit(1)
     warn_if_contains_missing(result)
     records = result["results"]
     if small_output:
         # One line each, even if a key has a line break in it.
         print_small_results([" ".join(record[1].splitlines()) for record in records], "records")
         return
-    print_records(result["columns"], records, result["match_term"])
+    print_records(result["columns"], records, result["conditions"], len(result["keys"]))
     if verbose:
         elapsed = time.perf_counter() - started_at
         print_verbose_stats(result["files_searched"], result["stats"], elapsed, "Records")
@@ -311,7 +326,7 @@ def main():
     if len(args) < 1:
         print("Please provide a filename as a command-line argument.")
         return
-    if len(args) > 1:
+    if len(args) > 1 and collection is None:
         # The shell probably expanded an unquoted pattern into several filenames.
         print("Search for one pattern at a time, and put it in quotes: '*.md'", file=sys.stderr)
         sys.exit(1)
@@ -320,7 +335,7 @@ def main():
         if read_files:
             print("--read only works for files, not with --in.", file=sys.stderr)
             sys.exit(1)
-        search_collection(collection, args[0], verbose, small_output)
+        search_collection(collection, args, verbose, small_output)
         return
 
     target_filename = str(args[0]).lower()

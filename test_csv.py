@@ -1,15 +1,19 @@
 import os
+import random
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+from engine import IndexFileError, search_keys, write_indexes
 
 REPO = os.path.dirname(os.path.abspath(__file__))
 BOOKS = os.path.join(REPO, "examples", "books.csv")
 
 
-class TestCsvCollections(unittest.TestCase):
-    """Index CSV files and search them, running the real scripts."""
+class CsvTestCase(unittest.TestCase):
+    """Runs the real scripts with a temporary data folder."""
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -37,6 +41,8 @@ class TestCsvCollections(unittest.TestCase):
     def keys(self, collection, pattern):
         return self.run_script("find.py", "--in", collection, "--small", pattern).splitlines()
 
+
+class TestCsvCollections(CsvTestCase):
     def test_book_example_every_search_type(self):
         self.run_script("index.py", "--csv", BOOKS, "--key", "title")
         self.assertEqual(self.keys("books", "DUNE"), ["Dune"])
@@ -123,6 +129,122 @@ class TestCsvCollections(unittest.TestCase):
     def test_read_is_refused(self):
         self.run_script("index.py", "--csv", BOOKS, "--key", "title")
         self.assertIn("--read", self.run_script("find.py", "--in", "books", "--read", "dune", status=1))
+
+
+class TestSeveralKeys(CsvTestCase):
+    def index_books(self, key="title,author"):
+        self.run_script("index.py", "--csv", BOOKS, "--key", key)
+
+    def search(self, *patterns):
+        return self.run_script("find.py", "--in", "books", "--small", *patterns).splitlines()
+
+    def test_plain_pattern_matches_either_key(self):
+        self.index_books()
+        self.assertEqual(self.search("*wells"), ["The Time Machine", "The War of the Worlds"])
+        self.assertEqual(self.search("dune"), ["Dune"])
+        self.assertEqual(self.search("jane*"), ["Emma", "Jane Eyre", "Pride and Prejudice"])
+
+    def test_every_condition_must_match(self):
+        self.index_books()
+        self.assertEqual(self.search("title=*world*", "Author=*wells*"), ["The War of the Worlds"])
+        self.assertEqual(self.search("*wells*", "*machine*"), ["The Time Machine"])
+        self.assertEqual(self.search("author=jane*"), ["Emma", "Pride and Prejudice"])
+        self.assertEqual(self.search("title=*world*", "author=*austen*"), ["0 records found."])
+
+    def test_only_matching_keys_are_highlighted(self):
+        self.index_books()
+        output = self.run_script("find.py", "--in", "books", "jane*")
+        self.assertIn("Emma\n  author: \033[91mJane\033[00m Austen\n", output)
+        self.assertIn("\033[91mJane\033[00m Eyre\n  author: Charlotte Brontë\n", output)
+
+    def test_unknown_key_is_a_clear_error(self):
+        self.index_books()
+        error = self.run_script("find.py", "--in", "books", "year=1965", status=1)
+        self.assertIn("Keys: title, author", error)
+
+    def test_text_with_an_equals_sign_can_be_found(self):
+        path = self.write_csv("name,note\nE=mc2,x\n")
+        self.run_script("index.py", "--csv", path, "--key", "name,note")
+        self.assertEqual(self.keys("things", "name=e=mc2"), ["E=mc2"])
+        self.assertEqual(self.keys("things", "*=mc*"), ["E=mc2"])
+
+    def test_empty_second_key_and_awkward_column_names(self):
+        path = self.write_csv('"Last, First",Search\nb,\na,\n')
+        self.run_script("index.py", "--csv", path, "--key", "last, first")
+        self.assertEqual(self.keys("things", "a"), ["a"])
+        self.run_script("index.py", "--csv", path, "--key", '"Last, First",Search')
+        self.assertEqual(self.keys("things", "*b*"), ["b"])
+        self.assertEqual(self.keys("things", "search=*b"), ["0 records found."])
+
+    def test_fewer_keys_removes_the_old_files(self):
+        self.index_books("title,author,year")
+        self.assertEqual(self.search("year=1965"), ["Dune"])
+        self.index_books("title")
+        self.assertEqual(
+            sorted(os.listdir(os.path.join(self.data, "books"))),
+            ["contains.idx", "rev_sorted_files.csv", "sorted_files.csv"],
+        )
+        self.assertEqual(self.search("*herbert"), ["0 records found."])
+
+    def test_repeated_key_is_refused(self):
+        error = self.run_script("index.py", "--csv", BOOKS, "--key", "title,Title", status=1)
+        self.assertIn("listed twice", error)
+
+
+class TestSearchKeys(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = temp.name
+
+    def key_paths(self, number):
+        return [os.path.join(self.folder, f"{number}.{kind}") for kind in ("fwd", "rev", "sub")]
+
+    def write(self, rows):
+        write_indexes(
+            ("Search", "b", "c", "id"), rows, *self.key_paths(0),
+            extra_paths=[self.key_paths(1), self.key_paths(2)],
+        )
+
+    def test_matches_brute_force_search(self):
+        rng = random.Random(7)
+
+        def word():
+            return "".join(rng.choices('aAbé",\\\n', k=rng.randrange(1, 6)))
+
+        rows = [(word(), word() if rng.random() < 0.9 else "", word(), str(i)) for i in range(400)]
+        self.write(rows)
+        shapes = {
+            "{}": str.__eq__, "{}*": str.startswith, "*{}": str.endswith, "*{}*": str.__contains__,
+        }
+        for _ in range(400):
+            texts, checks = [], []
+            for _ in range(rng.randrange(1, 4)):
+                term = word()[:2].lower()
+                shape = rng.choice(list(shapes))
+                key = rng.choice([None, 0, 1, 2])
+                texts.append(("" if key is None else ("Search", "b", "c")[key] + "=") + shape.format(term))
+                checks.append((key, shapes[shape], term))
+            expected = {
+                row[3] for row in rows
+                if all(
+                    any(row[k] and test(row[k].lower(), term) for k in (range(3) if key is None else [key]))
+                    for key, test, term in checks
+                )
+            }
+            found = [record[4] for record in search_keys(texts, self.key_paths)["results"]]
+            self.assertEqual(len(found), len(set(found)))
+            self.assertEqual(set(found), expected, texts)
+
+    def test_key_files_from_another_build_are_refused(self):
+        self.write([("a", "b", "c", "1")])
+        for path in self.key_paths(1):
+            os.rename(path, path + ".old")
+        self.write([("z", "b", "c", "1"), ("a", "b", "c", "2")])
+        for path in self.key_paths(1):
+            os.replace(path + ".old", path)
+        with patch("engine.time.sleep"), self.assertRaisesRegex(IndexFileError, "different builds"):
+            search_keys(["b=b"], self.key_paths)
 
 
 if __name__ == "__main__":

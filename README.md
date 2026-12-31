@@ -49,6 +49,16 @@ The Time Machine
 
 Each CSV file becomes a separate collection in its own folder, such as `data/books/`, so it never touches the file index.
 
+A collection can have more than one key. Here a plain pattern looks at both the title and the author, and naming the key narrows the search:
+
+```bash
+python3 index.py --csv examples/books.csv --key title,author
+python3 find.py --in books '*wells*'                          # in the title or the author
+python3 find.py --in books 'title=*world*' 'author=*wells*'   # both must match
+```
+
+The records are still stored once, sorted by the first key. Each extra key gets its own small sorted, reversed and contains files, which hold only its values and pointers to the records. Matches from each key are combined as pointers, and only the final results are read.
+
 ## Searching without loading the index
 
 The index files are sorted, so `find.py` doesn't need to read them into memory. It jumps to the middle of the file, reads one line, decides which half to look in, and repeats. With 500,000 files, that takes about 20 steps, plus reading the matches.
@@ -230,9 +240,9 @@ python3 index.py --csv examples/books.csv --key title
 python3 index.py --csv examples/books.csv --key author --name authors
 ```
 
-- **`--key`** is the column to search by. Its values don't have to be unique.
+- **`--key`** is the column to search by. Its values don't have to be unique. For several keys, separate the columns with commas: `--key title,author`. Each one adds three files and some indexing time.
 - **`--name`** is what to call the collection. The default is the CSV's filename without its extension.
-- **The file must be UTF-8**, with column names on the first line and the same number of values in every row. Rows with an empty key are skipped and counted.
+- **The file must be UTF-8**, with column names on the first line and the same number of values in every row. Rows with an empty first key are skipped and counted.
 - **Run it again** after the CSV changes. It replaces that collection, and only once the new index is complete.
 
 With Docker, use `make index-csv CSV=<file> KEY=<column>`, plus `COLLECTION=<name>` if you want a different name.
@@ -320,7 +330,13 @@ python3 find.py --in books --small '*world*'
 python3 find.py --in books --info
 ```
 
-All four search types work. Only the key column is searched, and `--small` prints only the key. `--read` is for files, so it doesn't work here.
+All four search types work. If the collection has several keys:
+
+- **A plain pattern** matches if any key does.
+- **`author=*wells*`** looks only at that key.
+- **With several patterns**, a record has to match all of them.
+
+Only key columns are searched. `--small` prints only the first key, and results are in its order. `--read` is for files, so it doesn't work here.
 
 Collections are always searched on disk, even with `--cache` or the `palindex` command, because the API holds only the file index.
 

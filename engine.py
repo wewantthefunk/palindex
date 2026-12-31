@@ -11,6 +11,10 @@ There are three index files:
 
 Only the forward index holds the records. The other two hold pointers: the byte
 offset of a key's first record, its row number, and how many records share the key.
+
+Records can have more than one key. Each extra key gets three files of its own,
+built the same way, except that its forward index holds only the key and the byte
+offset of the record in the main one.
 """
 import csv
 import mmap
@@ -33,7 +37,9 @@ SCAN_RATIO = 4
 # The forward and reversed files start with two header lines: the format version,
 # number of lines and build ID, then the column names. Every record after that is
 # exactly one line. Pointers only make sense between files with the same build ID.
+# If the records have more than one key, the first line ends with how many.
 INDEX_MAGIC = ["palindex", "v3"]
+EXTRA_KEY_COLUMNS = ["Key", "Offset"]
 INDEX_ENCODING = {"encoding": "utf-8", "errors": "surrogateescape"}
 
 # Python's csv module refuses values over 128 KB by default. Allow long ones.
@@ -64,7 +70,7 @@ def make_pointer(fields):
 
 def parse_header(fields):
     """Return (line count, build ID) from the first line of an index file."""
-    if fields[:2] != INDEX_MAGIC or len(fields) != 4:
+    if fields[:2] != INDEX_MAGIC or len(fields) not in (4, 5):
         raise IndexFileError(
             "The index is in an older format. Rebuild it with index.py, "
             "or with make build and then make index."
@@ -73,11 +79,12 @@ def parse_header(fields):
 
 # --- Writing ---------------------------------------------------------------
 
-def write_rows(path, columns, rows, build_id):
+def write_rows(path, columns, rows, build_id, key_count=1):
     """Write sorted rows in the format that load_index and DiskIndex read."""
     with open(path, 'w', newline='', **INDEX_ENCODING) as csvfile:
         writer = csv.writer(csvfile)
-        writer.writerow([*INDEX_MAGIC, len(rows), build_id])
+        header = [*INDEX_MAGIC, len(rows), build_id]
+        writer.writerow(header if key_count == 1 else [*header, key_count])
         writer.writerow(map(escape_field, columns))
         for row in rows:
             writer.writerow([escape_field(str(value)) for value in row])
@@ -98,24 +105,50 @@ def find_pointers(forward_path, records):
             row += count
     return pointers
 
-def write_indexes(columns, rows, forward_path, reverse_path, contains_path):
-    """Build all three index files. Searches will look at the first column."""
+def find_offsets(forward_path):
+    """Return the byte offset of every record."""
+    with open(forward_path, 'rb') as handle:
+        offset = len(handle.readline()) + len(handle.readline())
+        offsets = []
+        for line in handle:
+            offsets.append(offset)
+            offset += len(line)
+    return offsets
+
+def write_key(columns, records, paths, build_id, key_count=1):
+    """Write the three files for one key, from records sorted by it."""
+    forward_path, reverse_path, contains_path = paths
+    write_rows(forward_path, columns, records, build_id, key_count)
+    pointers = find_pointers(forward_path, records)
+    write_contains_index(contains_path, build_id, pointers, encode_field)
+    reverse = sorted(((key[::-1], *pointer) for key, *pointer in pointers), key=itemgetter(0))
+    write_rows(reverse_path, ['Reversed', 'Offset', 'Row', 'Count'], reverse, build_id)
+
+def write_indexes(columns, rows, forward_path, reverse_path, contains_path, extra_paths=()):
+    """Build the index files. Searches will look at the first column.
+
+    For each three paths in extra_paths, one more column becomes a key too.
+    """
     build_id = uuid.uuid4().hex
     records = sorted(((row[0].lower(), *row) for row in rows), key=itemgetter(0))
 
     # Replace the old files only once all the new ones are complete, so a search
     # running at the same time never sees half an index.
-    paths = (forward_path, reverse_path, contains_path)
-    forward_temp, reverse_temp, contains_temp = (path + '.tmp' for path in paths)
+    paths = [(forward_path, reverse_path, contains_path), *extra_paths]
+    temps = [[path + '.tmp' for path in key_paths] for key_paths in paths]
 
-    write_rows(forward_temp, ['Search', *columns], records, build_id)
-    pointers = find_pointers(forward_temp, records)
-    write_contains_index(contains_temp, build_id, pointers, encode_field)
-    reverse = sorted(((key[::-1], *pointer) for key, *pointer in pointers), key=itemgetter(0))
-    write_rows(reverse_temp, ['Reversed', 'Offset', 'Row', 'Count'], reverse, build_id)
+    write_key(['Search', *columns], records, temps[0], build_id, key_count=len(paths))
+    offsets = find_offsets(temps[0][0]) if extra_paths else []
+    for number, key_temps in enumerate(temps[1:], start=1):
+        entries = sorted(
+            (record[number + 1].lower(), offset)
+            for record, offset in zip(records, offsets) if record[number + 1]
+        )
+        write_key(EXTRA_KEY_COLUMNS, entries, key_temps, build_id)
 
-    for path in paths:
-        os.replace(path + '.tmp', path)
+    for key_paths in paths:
+        for path in key_paths:
+            os.replace(path + '.tmp', path)
 
 # --- Reading ---------------------------------------------------------------
 
@@ -135,15 +168,15 @@ def load_index(path, make=tuple):
         raise IndexFileError("No index found. Build it with index.py or make index.") from None
     return build_id, rows
 
-def until_matching(open_pair):
-    """Call open_pair until both files are from the same build.
+def until_matching(open_files):
+    """Call open_files until it returns a result: None means the builds differ.
 
     They can differ for a moment while a new index replaces the old one.
     """
     for attempt in range(5):
         if attempt:
             time.sleep(0.2)
-        result = open_pair()
+        result = open_files()
         if result is not None:
             return result
     raise IndexFileError("The index files are from different builds. Rebuild the index.")
@@ -181,6 +214,7 @@ class DiskIndex:
         except IndexFileError:
             self.data.close()
             raise
+        self.key_count = int(header[4]) if len(header) == 5 else 1
         self.columns = self.fields(columns)
 
     def __enter__(self):
@@ -262,6 +296,14 @@ class DiskIndex:
                 found_files.append(record)
             position = self.line_end(line_start)
         return SearchStats(found_files, self.count, True)
+
+class OffsetIndex(DiskIndex):
+    """A forward index whose records end with their byte offset in the main one."""
+
+    def record(self, line_start):
+        fields = self.fields(line_start)
+        # An extra key's records already do. The main index's own are found here.
+        return fields if self.columns == EXTRA_KEY_COLUMNS else [fields[0], line_start]
 
 # --- Searching -------------------------------------------------------------
 
@@ -420,39 +462,114 @@ def execute_search(pattern, records, reverse, contains_index=None):
 
     return build_search_result(pattern, term, stats, len(records))
 
-def search_disk(pattern, forward_path, reverse_path, contains_path, make=tuple):
-    """Search the index files without loading them. Used by the command line."""
+def search_key(pattern, forward, reverse_path, contains_path):
+    """Search one key, given its open forward index and the paths of the other two.
+
+    Returns (stats, whether the contains index is missing), or None if the
+    reversed file is from a different build.
+    """
     kind, term = parse_pattern(pattern)
-    contains_missing = False
 
     if kind == "suffix":
-        def search_pair():
-            with DiskIndex(forward_path, make) as forward, DiskIndex(reverse_path, make_pointer) as reverse:
-                if forward.build_id != reverse.build_id:
-                    return None
-                found = reverse.search_sorted(term[::-1], prefix=True)
-                records = forward.records_at(pointer[1:] for pointer in found.files)
-                return SearchStats(records, found.comparisons, False), forward.count, forward.columns
+        with DiskIndex(reverse_path, make_pointer) as reverse:
+            if forward.build_id != reverse.build_id:
+                return None
+            found = reverse.search_sorted(term[::-1], prefix=True)
+        records = forward.records_at(pointer[1:] for pointer in found.files)
+        return SearchStats(records, found.comparisons, False), False
 
-        stats, count, columns = until_matching(search_pair)
-    else:
+    if kind == "contains":
+        contains_index = ContainsIndex.open(contains_path, forward.build_id)
+        if contains_index is None:
+            return forward.search_contains(term), True
+        stats = forward.search_contains_index(contains_index, term)
+        contains_index.close()
+        return stats or forward.search_contains(term), False
+
+    return forward.search_sorted(term, prefix=kind == "prefix"), False
+
+def search_disk(pattern, forward_path, reverse_path, contains_path, make=tuple):
+    """Search the index files without loading them. Used by the command line."""
+    def search():
         with DiskIndex(forward_path, make) as forward:
-            count = forward.count
-            columns = forward.columns
-            if kind == "contains":
-                stats = None
-                contains_index = ContainsIndex.open(contains_path, forward.build_id)
-                if contains_index is None:
-                    contains_missing = True
-                else:
-                    stats = forward.search_contains_index(contains_index, term)
-                    contains_index.close()
-                if stats is None:
-                    stats = forward.search_contains(term)
-            else:
-                stats = forward.search_sorted(term, prefix=kind == "prefix")
+            found = search_key(pattern, forward, reverse_path, contains_path)
+            return found and (*found, forward.count)
 
-    result = build_search_result(pattern, term, stats, count)
+    stats, contains_missing, count = until_matching(search)
+    result = build_search_result(pattern, parse_pattern(pattern)[1], stats, count)
     result["contains_missing"] = contains_missing
-    result["columns"] = columns
     return result
+
+def matches(pattern, value):
+    """Check a single value against a pattern, without an index."""
+    kind, term = parse_pattern(pattern)
+    value = value.lower()
+    return {
+        "contains": term in value,
+        "suffix": value.endswith(term),
+        "prefix": value.startswith(term),
+        "exact": value == term,
+    }[kind]
+
+def parse_condition(text, keys):
+    """Split "author=*wells*" into (key number, pattern).
+
+    The key number is None for a plain pattern, which can match any key.
+    """
+    for number, key in enumerate(keys):
+        if text.lower().startswith(key.lower() + "="):
+            return number, text[len(key) + 1:]
+    name, equals, _ = text.partition("=")
+    if equals and "*" not in name:
+        raise ValueError(
+            f"{name!r} is not a key. Keys: {', '.join(keys)}. "
+            f"To look for text with = in it, name the key: '{keys[0]}={text}'"
+        )
+    return None, text
+
+def search_keys(texts, key_paths):
+    """Find the records that meet every condition, such as "*wells*" or "title=dune".
+
+    key_paths(number) returns the three index paths of a key, the first being 0.
+    Every match is turned into its record's byte offset in the forward index, so
+    matches from different keys can be combined before any record is read.
+    """
+    def search():
+        with DiskIndex(key_paths(0)[0]) as forward:
+            keys = forward.columns[1:forward.key_count + 1]
+            conditions = [parse_condition(text, keys) for text in texts]
+            wanted = None
+            comparisons = 0
+            linear_scan = contains_missing = False
+
+            for only_key, pattern in conditions:
+                offsets = set()
+                for number in range(len(keys)) if only_key is None else [only_key]:
+                    path, *other_paths = key_paths(number)
+                    if not os.path.exists(path):
+                        return None
+                    with OffsetIndex(path) as index:
+                        found = index.build_id == forward.build_id and search_key(
+                            pattern, index, *other_paths
+                        )
+                    if not found:
+                        return None
+                    stats, missing = found
+                    offsets.update(int(record[-1]) for record in stats.files)
+                    comparisons += stats.comparisons
+                    linear_scan |= stats.linear_scan
+                    contains_missing |= missing
+                wanted = offsets if wanted is None else wanted & offsets
+
+            records = [forward.record(offset) for offset in sorted(wanted)]
+            return {
+                "keys": keys,
+                "columns": forward.columns,
+                "conditions": conditions,
+                "results": records,
+                "stats": SearchStats(records, comparisons, linear_scan),
+                "files_searched": forward.count,
+                "contains_missing": contains_missing,
+            }
+
+    return until_matching(search)
