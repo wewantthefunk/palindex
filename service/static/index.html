@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>palindex</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/search.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>pal<span>index</span></h1>
+
+    <form id="form" role="search">
+      <div class="bar">
+        <label class="field scope">
+          <span>Search in</span>
+          <select id="scope"><option value="">Files</option></select>
+        </label>
+        <label class="field text">
+          <span id="text-label">Filename</span>
+          <input id="text" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" autofocus>
+        </label>
+        <label class="field mode">
+          <span>Match</span>
+          <select id="mode">
+            <option value="contains">Contains</option>
+            <option value="prefix">Starts with</option>
+            <option value="suffix">Ends with</option>
+            <option value="exact">Exactly</option>
+          </select>
+        </label>
+      </div>
+      <div id="keys" class="bar" hidden></div>
+    </form>
+
+    <p id="status" role="status"></p>
+    <div id="results" class="table" hidden>
+      <table>
+        <thead><tr id="head"></tr></thead>
+        <tbody id="body"></tbody>
+      </table>
+    </div>
+    <button id="more" type="button" hidden>Show more</button>
+  </main>
+</body>
+</html>

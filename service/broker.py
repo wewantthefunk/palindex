@@ -15,17 +15,19 @@ class SearchRequest:
     request_id: str
     pattern: str
     verbose: bool
+    limit: int | None = None
     event: threading.Event = field(default_factory=threading.Event)
 
 
-def build_search_response(pattern, verbose, search_result, elapsed):
+def build_search_response(pattern, verbose, search_result, elapsed, limit=None):
     stats = search_result["stats"]
-    results = [file_to_dict(file_data) for file_data in search_result["results"]]
+    found = search_result["results"]
+    results = [file_to_dict(file_data) for file_data in found[:limit]]
 
     response = {
         "pattern": search_result["pattern"],
         "match_term": search_result["match_term"],
-        "count": len(results),
+        "count": len(found),
         "results": results,
     }
 
@@ -75,12 +77,13 @@ class SearchBroker:
 
             self.started = True
 
-    def submit(self, pattern, verbose=False):
+    def submit(self, pattern, verbose=False, limit=None):
         request_id = str(uuid.uuid4())
         request = SearchRequest(
             request_id=request_id,
             pattern=pattern,
             verbose=verbose,
+            limit=limit,
         )
 
         with self.queue_lock:
@@ -159,6 +162,7 @@ class SearchBroker:
             request.verbose,
             search_result,
             elapsed,
+            request.limit,
         )
         response["request_id"] = request.request_id
         return response, None

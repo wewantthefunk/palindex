@@ -50,6 +50,17 @@ class TestApi(unittest.TestCase):
     def titles(self, **params):
         return [r["title"] for r in self.get("/search", **{"in": "books"}, **params)["results"]]
 
+    def test_page_and_its_files_are_served(self):
+        page = self.client.get("/")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("script-src 'self'", page.headers["Content-Security-Policy"])
+        for path in ("/static/style.css", "/static/search.js"):
+            self.assertIn(path, page.text)
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 200)
+            response.close()
+        page.close()
+
     def test_file_search_is_unchanged(self):
         found = self.get("/search", pattern="*.md", verbose="true")
         self.assertEqual(

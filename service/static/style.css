@@ -1,0 +1,97 @@
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f6f7f5, #151816);
+  --panel: light-dark(#ffffff, #1d211f);
+  --ink: light-dark(#1b211e, #e6eae7);
+  --muted: light-dark(#59635d, #9aa59f);
+  --line: light-dark(#d5dad6, #343b37);
+  --accent: light-dark(#0b6b50, #5cc9a3);
+  --mark: light-dark(#ffe08a, #6b5410);
+  --error: light-dark(#a3261c, #ff9d92);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 16px/1.5 system-ui, sans-serif;
+}
+
+main { max-width: 72rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+
+h1 { margin: 0 0 1.25rem; font-size: 1.5rem; letter-spacing: -0.02em; }
+h1 span { color: var(--accent); }
+
+.bar { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.bar + .bar { margin-top: 0.75rem; }
+
+.field { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+.field span { color: var(--muted); font-size: 0.8125rem; }
+.field.text { flex: 1 1 18rem; }
+.field.scope, .field.mode { flex: 0 1 10rem; }
+#keys .field { flex: 1 1 12rem; }
+
+input, select, button {
+  width: 100%;
+  height: 2.75rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: inherit;
+  font: inherit;
+}
+
+button { width: auto; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+#status { min-height: 1.5rem; margin: 1.25rem 0 0.75rem; color: var(--muted); }
+#status.error { color: var(--error); }
+
+.table {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+.table.stale { opacity: 0.55; }
+
+table { width: 100%; border-collapse: collapse; }
+th, td {
+  padding: 0.55rem 0.75rem;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+th { color: var(--muted); font-size: 0.8125rem; font-weight: 600; white-space: nowrap; }
+tbody tr { border-top: 1px solid var(--line); }
+td { min-width: 6rem; }
+td:first-child { min-width: 11rem; font-weight: 600; }
+td.action { width: 1%; min-width: 0; white-space: nowrap; }
+td.action button { height: 1.9rem; padding: 0 0.6rem; font-size: 0.8125rem; font-weight: 400; }
+
+mark { background: var(--mark); color: inherit; border-radius: 2px; }
+
+#more { margin-top: 0.75rem; }
+
+/* On narrow screens, stack each record's values instead of squeezing columns. */
+@media (max-width: 40rem) {
+  main { padding-top: 1.25rem; }
+  .field.text { order: -1; flex-basis: 100%; }
+  .field.scope, .field.mode { flex: 1 1 0; }
+  thead { display: none; }
+  tr { display: block; padding: 0.5rem 0; }
+  tbody tr:first-child { border-top: 0; }
+  td, td:first-child, td.action { display: block; width: auto; padding: 0.15rem 0.75rem; }
+  td:empty { display: none; }
+  td[data-label]:not(:first-child)::before {
+    content: attr(data-label) ": ";
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+}

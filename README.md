@@ -376,10 +376,21 @@ The project's `data/` folder is mounted read-only as `/data` inside the API cont
 
 The API has no authentication, so it is published on `127.0.0.1` only. Don't expose it on other interfaces without putting access control in front of it.
 
+### Search page
+
+Open <http://localhost:8080> after `make up`. Choose files or a CSV collection, and results appear as you type.
+
+- **Match** decides whether your text has to be contained in the name, start it, end it or equal it. You can also type a pattern such as `*.md` yourself.
+- **Collections with several keys** get a box for each key. Everything you fill in has to match.
+- **The search is kept in the address**, so you can reload or bookmark it.
+
+The page is plain HTML, CSS and JavaScript in `service/static/`, with no build step and nothing loaded from other sites.
+
 ### Endpoints
 
 | Method | Path | Description |
 |--------|------|-------------|
+| `GET` | `/` | The search page |
 | `GET` | `/health` | Service health, index status, worker count |
 | `GET` | `/cache` | Index cache and broker queue stats |
 | `POST` | `/cache/refresh` | Reload CSV indexes into memory |

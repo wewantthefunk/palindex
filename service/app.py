@@ -12,6 +12,16 @@ from service.csv_collections import list_collections, search_collection
 def create_app():
     app = Flask(__name__)
 
+    @app.get("/")
+    def page():
+        response = app.send_static_file("index.html")
+        # Filenames and CSV values are shown on the page. Never run them as code.
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+            "img-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+        )
+        return response
+
     @app.get("/health")
     def health():
         return jsonify({
@@ -91,14 +101,13 @@ def create_app():
             return jsonify({"error": "Search workers not started"}), 503
 
         started_at = time.perf_counter()
-        response, error = search_broker.submit(patterns[0], verbose=verbose)
+        response, error = search_broker.submit(patterns[0], verbose=verbose, limit=limit)
         wait_seconds = time.perf_counter() - started_at
 
         if error:
             status = 504 if "timed out" in error.lower() else 500
             return jsonify({"error": error}), status
 
-        response["results"] = response["results"][:limit]
         response["queue_wait_seconds"] = round(wait_seconds, 6)
         return jsonify(response)
 
