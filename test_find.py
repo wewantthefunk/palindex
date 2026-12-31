@@ -1,3 +1,4 @@
+import re
 import tempfile
 import unittest
 from io import StringIO
@@ -9,6 +10,7 @@ from find import (
     binary_search_startswith,
     execute_search,
     parse_args,
+    print_match,
     print_read_results,
     print_small_results,
     search_contains,
@@ -230,6 +232,39 @@ class TestParseArgs(unittest.TestCase):
         self.assertFalse(read_files)
         self.assertFalse(small_output)
         self.assertEqual(args, ["readme.md"])
+
+
+class TestPrintMatch(unittest.TestCase):
+    RED = "\033[91m"
+    RESET = "\033[00m"
+
+    def render(self, folder, filename, match_term):
+        output = StringIO()
+        with patch('sys.stdout', output):
+            print_match(folder, filename, match_term)
+        return output.getvalue()
+
+    def strip_colors(self, text):
+        return re.sub(r"\033\[\d+m", "", text)
+
+    def test_output_without_colors_equals_original_path(self):
+        cases = [
+            ("test_a_test_b_test.txt", "test"),
+            ("Test_a_TEST.txt", "test"),
+            ("testtest.txt", "test"),
+            ("readme.md", "readme.md"),
+            ("notes.txt", "missing"),
+            ("notes.txt", ""),
+        ]
+        for filename, term in cases:
+            with self.subTest(filename=filename, term=term):
+                output = self.render("/tmp/a", filename, term)
+                self.assertEqual(self.strip_colors(output), f"/tmp/a/{filename}\n")
+
+    def test_every_occurrence_is_highlighted(self):
+        output = self.render("/tmp/a", "test_a_test_b_test.txt", "test")
+        hit = f"{self.RED}test{self.RESET}"
+        self.assertEqual(output, f"/tmp/a/{hit}_a_{hit}_b_{hit}.txt\n")
 
 
 class TestReadResults(unittest.TestCase):

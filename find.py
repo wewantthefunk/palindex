@@ -120,7 +120,7 @@ def print_match(folder, filename, match_term):
     for index in starts:
         print(filename[start:index], end="")
         print("\033[91m" + filename[index:index + len(match_term)] + "\033[00m", end='')
-        start = start + index + len(match_term)
+        start = index + len(match_term)
 
     print(filename[start:])
 
@@ -427,6 +427,9 @@ def main():
 
 def get_occurrences(string, substring):
     positions = []
+    if not substring:
+        return positions
+
     start = 0
     while True:
         start = string.find(substring, start)
