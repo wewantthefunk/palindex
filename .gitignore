@@ -2,6 +2,7 @@
 .cursor/
 .codex/
 .claude/
+.env
 *.csv
 *.idx
 *.tmp

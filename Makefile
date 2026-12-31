@@ -2,7 +2,12 @@
 
 IMAGE := palindex-api
 CONTAINER := palindex-api
-PORT := 8080
+
+# The port on this computer: from the environment, then .env, then 8080.
+ifndef PALINDEX_PORT
+-include .env
+endif
+PORT := $(or $(strip $(subst ",,$(subst ',,$(PALINDEX_PORT)))),8080)
 
 # Docker removes a stopped container in the background, so wait for its name to be free.
 STOP = docker stop $(CONTAINER) 2>/dev/null; \
@@ -41,6 +46,7 @@ up:
 		-v "$(CURDIR)/data:/data" \
 		-e SEARCH_WORKERS=4 \
 		$(IMAGE)
+	@echo "Open http://localhost:$(PORT)"
 
 down:
 	@$(STOP)

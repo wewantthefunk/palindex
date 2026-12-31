@@ -171,6 +171,17 @@ palindex --in books '*world*'
 
 `docker compose up -d --build` also starts the API. Stop it with `docker compose down` before using `make up`.
 
+### Change the port
+
+The web page and API use port 8080. If something else already does, choose another in a `.env` file, then run `make up` again:
+
+```bash
+cp .env.example .env     # then edit PALINDEX_PORT
+make up
+```
+
+`make`, `docker compose`, `palindex` and `find.py` all read it. The addresses in this README assume 8080.
+
 ### Keep the index fresh
 
 Palindex searches the index, not your disk, so new files appear only after you index again. How often is up to you. A cron job can do it, for example every night at 3:00 (add it with `crontab -e`):
@@ -324,7 +335,7 @@ python3 find.py --cache --info
 python3 find.py --cache --url http://localhost:8080 readme.md
 ```
 
-This uses the same output format as local search. The API URL defaults to `http://localhost:8080` and can be set with `--url` or the `PALINDEX_API_URL` environment variable.
+This uses the same output format as local search. The API URL defaults to `http://localhost:8080`, or the [port in `.env`](#change-the-port), and can be set with `--url` or the `PALINDEX_API_URL` environment variable.
 
 #### Read file contents (`--read`)
 
@@ -527,7 +538,7 @@ Environment variables (set in `docker-compose.yml`, `Makefile`, or `docker run`)
 | `SEARCH_TIMEOUT` | `120` | Max seconds to wait for a queued search |
 | `MAX_UPLOAD_MB` | `100` | Largest CSV upload |
 | `ALLOWED_HOSTS` | | Extra addresses the API answers to, separated by commas |
-| `PORT` | `8080` | HTTP port |
+| `PORT` | `8080` | Port inside the container. To change the one on your computer, see [Change the port](#change-the-port) |
 
 The container runs one Gunicorn worker process so the cache and queues are shared in memory. Increase `SEARCH_WORKERS` to process more searches concurrently. `make index` reloads a running API for you. After running `index.py` directly, call `POST /cache/refresh`.
 

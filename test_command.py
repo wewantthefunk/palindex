@@ -1,5 +1,8 @@
 import os
+import re
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -57,6 +60,48 @@ class TestPalindexCommand(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 1)
         self.assertIn("quotes", result.stderr)
+
+
+class TestPort(unittest.TestCase):
+    """make, docker compose and find.py must agree on the port."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = temp.name
+        for name in ("Makefile", "find.py", "engine.py", "contains_index.py"):
+            shutil.copy(os.path.join(REPO, name), self.folder)
+
+    def ports(self, env_file=None, **env):
+        if env_file is not None:
+            with open(os.path.join(self.folder, ".env"), "w") as handle:
+                handle.write(env_file)
+        clean = {k: v for k, v in os.environ.items() if not k.startswith("PALINDEX_")}
+        make, find = (
+            subprocess.run(
+                command, cwd=self.folder, env={**clean, **env},
+                capture_output=True, text=True, timeout=30, check=True,
+            ).stdout
+            for command in (
+                ["make", "-n", "up"],
+                [sys.executable, "-c", "import find; print(find.DEFAULT_API_URL)"],
+            )
+        )
+        return re.search(r"127\.0\.0\.1:(\S*):8080", make)[1], find.strip().rpartition(":")[2]
+
+    def test_default(self):
+        self.assertEqual(self.ports(), ("8080", "8080"))
+
+    def test_env_file(self):
+        for text in (
+            "PALINDEX_PORT=9000\n", 'PALINDEX_PORT="9000"', "# PALINDEX_PORT=1\nPALINDEX_PORT=9000 # mine\n",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.ports(text), ("9000", "9000"))
+        self.assertEqual(self.ports("PALINDEX_PORT=\n"), ("8080", "8080"))
+
+    def test_environment_wins_over_the_env_file(self):
+        self.assertEqual(self.ports("PALINDEX_PORT=9000\n", PALINDEX_PORT="9100"), ("9100", "9100"))
 
 
 if __name__ == "__main__":

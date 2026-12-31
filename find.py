@@ -21,7 +21,21 @@ FORWARD_PATH = os.path.join(DATA_DIR, 'sorted_files.csv')
 REVERSE_PATH = os.path.join(DATA_DIR, 'rev_sorted_files.csv')
 CONTAINS_PATH = os.path.join(DATA_DIR, 'contains.idx')
 
-DEFAULT_API_URL = os.environ.get("PALINDEX_API_URL", "http://localhost:8080")
+def api_port():
+    """The API's port on this computer: from the environment, then .env, then 8080.
+
+    Inside the container there is no .env, and the port is always 8080.
+    """
+    if os.environ.get("PALINDEX_PORT"):
+        return os.environ["PALINDEX_PORT"]
+    try:
+        with open(os.path.join(BASE_DIR, ".env"), encoding="utf-8") as env_file:
+            found = re.findall(r"^\s*PALINDEX_PORT\s*=[\s\"']*(\d+)", env_file.read(), re.MULTILINE)
+    except OSError:
+        found = []
+    return found[-1] if found else "8080"
+
+DEFAULT_API_URL = os.environ.get("PALINDEX_API_URL") or f"http://localhost:{api_port()}"
 
 def collection_paths(name, key=0):
     """Return the index paths for one key of a collection of CSV records."""
