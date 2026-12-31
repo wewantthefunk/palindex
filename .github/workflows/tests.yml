@@ -1,0 +1,44 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.14"]  # the Docker image's version, and a newer one
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install -r requirements.txt
+      - run: python -m unittest -v
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: make build
+      - name: Index the project's own files and the example books
+        run: |
+          echo "$PWD" > data/list.idx
+          make index
+          make index-csv CSV=examples/books.csv KEY=title,author
+      - name: Search them through the API container
+        run: |
+          make up
+          curl --silent --show-error --fail --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8080/health
+          test "$(./palindex --small 'engine.*')" = "$PWD/engine.py"
+          test "$(./palindex --in books --small 'title=*world*' 'author=*wells*')" = "The War of the Worlds"
+          make down

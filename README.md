@@ -1,5 +1,7 @@
 # palindex
 
+[![Tests](https://github.com/wewantthefunk/palindex/actions/workflows/tests.yml/badge.svg)](https://github.com/wewantthefunk/palindex/actions/workflows/tests.yml)
+
 Palindex finds files by name. It walks the folders you choose once, saves a sorted index of the filenames, and answers searches from that index instead of the disk. Use it from the command line, or run the optional HTTP API, which keeps the index in memory between searches.
 
 ## Why a reversed index?
@@ -444,6 +446,15 @@ Environment variables (set in `docker-compose.yml`, `Makefile`, or `docker run`)
 | `PORT` | `8080` | HTTP port |
 
 The container runs one Gunicorn worker process so the cache and queues are shared in memory. Increase `SEARCH_WORKERS` to process more searches concurrently. `make index` reloads a running API for you. After running `index.py` directly, call `POST /cache/refresh`.
+
+## Tests
+
+```bash
+pip install -r requirements.txt
+python3 -m unittest
+```
+
+GitHub Actions runs the same tests on every push to `main` and every pull request. It also builds the Docker image, then indexes and searches with it.
 
 ## Generated files
 
