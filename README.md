@@ -10,6 +10,12 @@ Palindex keeps a second sorted list with each filename reversed. `draft.md` is s
 
 The cost is a second index file, about the same size as the first.
 
+## What about text in the middle?
+
+Neither list helps with `*adme*`, so a third index takes the idea one step further. Slide a window along `readme.md` and you get `readme.md`, `eadme.md`, `adme.md`, `dme.md` and so on. Sort the windows of every filename, and all the names containing `adme` sit together, because one of their windows starts with it. A contains search becomes a prefix search too.
+
+Storing every window as a full row would take gigabytes. Palindex stores each distinct filename once, and each window as a 4-byte number saying where it starts. This is known as a suffix array. For a real index of one million files, it takes 79 MB.
+
 ## Example
 
 ```console
@@ -29,7 +35,7 @@ Put patterns containing `*` in quotes so your shell doesn't expand them first.
 
 The index files are sorted, so `find.py` doesn't need to read them into memory. It jumps to the middle of the file, reads one line, decides which half to look in, and repeats. With 500,000 files, that takes about 20 steps, plus reading the matches.
 
-The API works differently: it loads both indexes once at startup and searches them in memory.
+The API works differently: it loads all the indexes once at startup and searches them in memory.
 
 ## Benchmark
 
@@ -37,28 +43,30 @@ Median times in milliseconds for 500,000 generated filenames:
 
 | Search | Matches | In memory (API) | On disk | Whole `find.py` command |
 |--------|--------:|----------:|--------:|------------------------:|
-| Exact | 1 | 0.004 | 0.11 | 40 |
-| Prefix | 1 | 0.006 | 0.11 | 40 |
-| Suffix | 1 | 0.007 | 0.11 | 40 |
-| Suffix, `*.md` | 27,843 | 6.9 | 50 | 106 |
-| Contains | 1 | 23 | 19 | 61 |
+| Exact | 1 | 0.004 | 0.12 | 46 |
+| Prefix | 1 | 0.006 | 0.12 | 46 |
+| Suffix | 1 | 0.007 | 0.12 | 46 |
+| Suffix, `*.md` | 27,843 | 6.8 | 51 | 113 |
+| Contains | 1 | 0.009 | 0.35 | 47 |
+| Contains, `*e*` | 448,436 | 33 | 1,010 | 1,305 |
 
-- **In memory** doesn't include loading, which took about 0.5 s for each of the two indexes. It also leaves out the API's HTTP overhead.
-- **On disk** includes opening the index file. The files were already in the operating system's disk cache, so the first search after a restart will be slower.
+- **In memory** doesn't include loading, which took about 0.5 s for each of the two CSV indexes and 0.04 s for the contains index. It also leaves out the API's HTTP overhead.
+- **On disk** includes opening the index files. They were already in the operating system's disk cache, so the first search after a restart will be slower.
 - **Whole command** is what you wait for. For narrow searches, nearly all of it is Python starting up. When `find.py` loaded the index on every run, the same searches took about 610 ms.
-- **Contains searches (`*text*`) are full scans.** Neither index helps them, so they slow down as the index grows.
-- **Without the reversed index**, the suffix search would be a full scan too: 20 ms in memory instead of 0.007 ms.
+- **Very common text is still a full scan.** When most files match, as with `*e*`, collecting the matches is the slow part and an index can't help. Palindex notices and scans instead.
+- **Without the extra indexes**, narrow suffix and contains searches would be full scans too: 20 and 24 ms in memory, instead of under 0.01 ms.
+- **The cost is disk space and indexing time.** The three files take 37, 37 and 67 MB, and took about 8 s to write.
 
 Measured on an AMD Ryzen 7 6800H with Python 3.14.4 on Linux. Run it yourself with `python3 benchmark.py`.
 
 ## How it works
 
 ```
-list.idx  →  index.py  →  sorted_files.csv + rev_sorted_files.csv  →  find.py <pattern>
+list.idx  →  index.py  →  sorted_files.csv + rev_sorted_files.csv + contains.idx  →  find.py <pattern>
 ```
 
 1. Configure which directories to index in `data/list.idx`.
-2. Run `index.py` to walk those directories and write sorted CSV indexes to `data/`.
+2. Run `index.py` to walk those directories and write the sorted indexes to `data/`.
 3. Run `find.py` with a search pattern to query the index.
 
 All searches are case-insensitive.
@@ -161,20 +169,21 @@ Re-run `index.py` after changing `list.idx` or when you want a fresh index.
 
 ### `index.py` — build the index
 
-Scans every file under the directories in `list.idx` and writes two sorted CSV files to `data/`:
+Scans every file under the directories in `list.idx` and writes three index files to `data/`:
 
 | File | Purpose |
 |------|---------|
 | `sorted_files.csv` | Forward index — search key is the lowercase filename |
 | `rev_sorted_files.csv` | Reverse index — search key is the filename reversed (for suffix searches) |
+| `contains.idx` | Contains index — every window of every distinct filename, sorted (for contains searches) |
 
-Each CSV has columns: `Search`, `Filename`, `Folder Location`. The header row also holds the format version and the number of files. Line breaks in filenames are escaped, so each file takes exactly one line.
+Each CSV has columns: `Search`, `Filename`, `Folder Location`. The header row also holds the format version, the number of files and an ID that ties it to the contains index. Line breaks in filenames are escaped, so each file takes exactly one line.
 
 ```bash
 python3 index.py
 ```
 
-No command-line arguments. Indexing large trees can take a while and produce large CSV files.
+No command-line arguments. Indexing large trees can take a while and produce large index files.
 
 ### `find.py` — search the index
 
@@ -191,7 +200,7 @@ python3 find.py <pattern>
 | Exact match | `readme.md` | Binary search |
 | Prefix (`*`) | `readme*` | Binary search on forward index |
 | Suffix (`*` prefix) | `*.md` | Binary search on reverse index |
-| Contains (`*…*`) | `*readme*` | Linear scan |
+| Contains (`*…*`) | `*readme*` | Binary search on contains index, or a full scan if most files match |
 | Index info | `--info` | Prints file count and indexed folders |
 
 #### Examples
@@ -349,6 +358,7 @@ Environment variables (set in `docker-compose.yml`, `Makefile`, or `docker run`)
 | `PALINDEX_DATA_DIR` | `/data` | Folder with `list.idx`, used by `index.py` and `find.py` |
 | `INDEX_FORWARD_PATH` | `/data/sorted_files.csv` | Forward index CSV |
 | `INDEX_REVERSE_PATH` | `/data/rev_sorted_files.csv` | Reverse index CSV |
+| `INDEX_CONTAINS_PATH` | `/data/contains.idx` | Contains index |
 | `SEARCH_WORKERS` | `4` | Background search worker threads |
 | `SEARCH_TIMEOUT` | `120` | Max seconds to wait for a queued search |
 | `PORT` | `8080` | HTTP port |
@@ -361,14 +371,15 @@ The container runs one Gunicorn worker process so the cache and queues are share
 |------|------------|-------------|
 | `sorted_files.csv` | `index.py` | Forward-sorted filename index |
 | `rev_sorted_files.csv` | `index.py` | Reverse-sorted filename index |
+| `contains.idx` | `index.py` | Sorted windows of every filename |
 
-Both are written to `data/`. They are listed in `.gitignore` and are meant to be generated locally.
+All are written to `data/`. They are listed in `.gitignore` and are meant to be generated locally.
 
 ## Tips
 
 - **Keep `list.idx` focused** — indexing very large trees (e.g. entire home directories or `/usr`) produces huge indexes and slows both indexing and searching.
 - **Re-index when needed** — run `index.py` again after adding folders or when files on disk have changed significantly.
-- **Upgrading from an older index** — if `find.py` says the index is in an older format, run `python3 index.py`, or `make build` and then `make index`.
+- **Upgrading from an older index** — if `find.py` says the index is in an older format, or that there is no contains index, run `python3 index.py`, or `make build` and then `make index`.
 
 ## License
 

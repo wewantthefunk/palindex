@@ -13,8 +13,15 @@ import sys
 import tempfile
 import time
 
-from find import FileData, execute_search, load_index, search_disk
-from index import write_index
+from find import (
+    FileData,
+    execute_search,
+    load_contains_index,
+    load_index,
+    search_contains,
+    search_disk,
+)
+from index import write_indexes
 
 WORDS = [
     "account", "backup", "budget", "client", "config", "data", "design",
@@ -100,18 +107,24 @@ def main():
         ("prefix", f"{stem[:-2]}*"),
         ("suffix", f"*{suffix}"),
         ("suffix, many matches", "*.md"),
-        ("contains (full scan)", f"*{stem[-6:]}*"),
+        ("contains", f"*{stem[-6:]}*"),
+        ("contains, very common", "*e*"),
     ]
 
     with tempfile.TemporaryDirectory() as folder:
         forward_path = os.path.join(folder, "sorted_files.csv")
         reverse_path = os.path.join(folder, "rev_sorted_files.csv")
-        write_index(forward_path, sorted_records(files, reverse=False))
-        write_index(reverse_path, sorted_records(files, reverse=True))
+        contains_path = os.path.join(folder, "contains.idx")
+        paths = (forward_path, reverse_path, contains_path)
+        write_seconds, _ = timed(
+            write_indexes, sorted_records(files, reverse=False),
+            sorted_records(files, reverse=True), *paths,
+        )
+        sizes = [os.path.getsize(path) for path in paths]
 
         # Before loading anything, so a large heap can't slow these down.
         on_disk = {
-            pattern: median_time(options.repeat, search_disk, pattern, forward_path, reverse_path)[0]
+            pattern: median_time(options.repeat, search_disk, pattern, *paths)[0]
             for _, pattern in searches
         }
         command = {
@@ -120,10 +133,16 @@ def main():
         }
         forward_seconds, forward = timed(load_index, forward_path)
         reverse_seconds, reverse = timed(load_index, reverse_path)
+        contains_seconds, contains = timed(load_contains_index, contains_path, forward_path)
+
+    print(f"\nWriting the index files took {write_seconds:.1f} s")
+    for label, size in zip(("forward", "reversed", "contains"), sizes):
+        print(f"  {label + ' index':<16}{size / 1e6:6.0f} MB")
 
     print("\nIndex load time (API only, not included in the in-memory times below)")
     print(f"  forward index   {forward_seconds:8.3f} s")
     print(f"  reversed index  {reverse_seconds:8.3f} s")
+    print(f"  contains index  {contains_seconds:8.3f} s")
 
     print(f"\nSearch time in ms (median of {options.repeat}, index files in the disk cache)")
     print("  in memory: index already loaded, as in the API")
@@ -132,7 +151,7 @@ def main():
     print(f"\n  {'search':<30}{'pattern':<28}{'matches':>8}{'in memory':>12}{'on disk':>12}{'command':>12}")
     for label, pattern in searches:
         elapsed, result = median_time(
-            options.repeat, execute_search, pattern, forward, reverse
+            options.repeat, execute_search, pattern, forward, reverse, contains
         )
         times = "".join(f"{t * 1000:>12.4f}" for t in (elapsed, on_disk[pattern], command[pattern]))
         print(f"  {label:<30}{pattern:<28}{len(result['results']):>8,}{times}")
@@ -140,6 +159,11 @@ def main():
     elapsed, found = median_time(options.repeat, scan_suffix, forward, suffix)
     label = "suffix without reversed index"
     print(f"  {label:<30}{'*' + suffix:<28}{len(found):>8,}{elapsed * 1000:>12.4f}")
+
+    term = stem[-6:]
+    elapsed, found = median_time(options.repeat, search_contains, forward, term)
+    label = "contains without its index"
+    print(f"  {label:<30}{'*' + term + '*':<28}{len(found.files):>8,}{elapsed * 1000:>12.4f}")
 
 
 if __name__ == "__main__":

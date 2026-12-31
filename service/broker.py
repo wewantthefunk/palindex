@@ -147,6 +147,7 @@ class SearchBroker:
                     request.pattern,
                     self.cache.forward_index,
                     self.cache.reverse_index,
+                    self.cache.contains_index,
                 )
         except Exception as exc:
             return None, str(exc)

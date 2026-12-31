@@ -20,7 +20,7 @@ class TestRunFromAnywhere(unittest.TestCase):
 
         self.data = os.path.join(self.install, "data")
         os.mkdir(self.data)
-        for script in ("find.py", "index.py"):
+        for script in ("find.py", "index.py", "contains_index.py"):
             shutil.copy(os.path.join(REPO, script), self.install)
         os.symlink(os.path.join(self.install, "find.py"), os.path.join(self.bin, "palindex"))
         os.symlink(os.path.join(self.install, "index.py"), os.path.join(self.bin, "palindex-index"))
@@ -49,7 +49,7 @@ class TestRunFromAnywhere(unittest.TestCase):
         self.run_script(index_command)
         self.assertEqual(os.listdir(self.elsewhere), [])
         expected = os.path.join(self.docs, "draft.md") + "\n"
-        for pattern in ("*.md", "draft.md"):
+        for pattern in ("*.md", "draft.md", "*raft*"):
             self.assertEqual(self.run_script(find_command, "--small", pattern), expected)
         self.assertIn("1 total indexed files", self.run_script(find_command, "--info"))
 
@@ -84,7 +84,8 @@ class TestRunFromAnywhere(unittest.TestCase):
             handle.write(self.docs + "\n")
         self.run_script(os.path.join(self.install, "index.py"), PALINDEX_DATA_DIR=other)
         self.assertEqual(
-            sorted(os.listdir(other)), ["list.idx", "rev_sorted_files.csv", "sorted_files.csv"]
+            sorted(os.listdir(other)),
+            ["contains.idx", "list.idx", "rev_sorted_files.csv", "sorted_files.csv"],
         )
 
 

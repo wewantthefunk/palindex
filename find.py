@@ -11,6 +11,8 @@ import urllib.parse
 import urllib.request
 from collections import namedtuple
 
+from contains_index import ContainsIndex
+
 FileData = namedtuple('FileData', ['search_file_name', 'filename', 'folder_location'])
 SearchStats = namedtuple('SearchStats', ['files', 'comparisons', 'linear_scan'])
 
@@ -20,11 +22,16 @@ DATA_DIR = os.environ.get('PALINDEX_DATA_DIR', os.path.join(BASE_DIR, 'data'))
 LIST_PATH = os.path.join(DATA_DIR, 'list.idx')
 FORWARD_PATH = os.path.join(DATA_DIR, 'sorted_files.csv')
 REVERSE_PATH = os.path.join(DATA_DIR, 'rev_sorted_files.csv')
+CONTAINS_PATH = os.path.join(DATA_DIR, 'contains.idx')
+
+# In memory, a full scan beats the contains index once there is more than about
+# one hit for every four files. On disk, that takes more hits than files.
+SCAN_RATIO = 4
 
 DEFAULT_API_URL = os.environ.get("PALINDEX_API_URL", "http://localhost:8080")
 
-# Index files start with a header row: three column names, the format version and
-# the number of files. Each file is then exactly one line, sorted by search key.
+# Index files start with a header row: three column names, the format version, the
+# number of files and an ID that the contains index must match. Each file is then exactly one line, sorted by search key.
 INDEX_FORMAT = "v2"
 INDEX_ENCODING = {"encoding": "utf-8", "errors": "surrogateescape"}
 
@@ -43,6 +50,10 @@ def unescape_field(text):
         return text
     return re.sub(r"\\[\\nr]", lambda m: UNESCAPES[m[0]], text)
 
+def encode_field(text):
+    """Return text as the bytes stored in the contains index."""
+    return escape_field(text).encode(**INDEX_ENCODING)
+
 def load_index(path):
     records = []
     with open(path, 'r', newline='', **INDEX_ENCODING) as csvfile:
@@ -54,6 +65,24 @@ def load_index(path):
             records.append(FileData(search, filename, folder))
     records.sort(key=lambda f: f.search_file_name.lower())
     return records
+
+def load_contains_index(contains_path, forward_path):
+    """Load the contains index into memory, or return None if it doesn't match."""
+    with open(forward_path, 'r', newline='', **INDEX_ENCODING) as csvfile:
+        header = next(csv.reader(csvfile))
+    if len(header) < 6:
+        return None
+    return ContainsIndex.open(contains_path, header[5], in_memory=True)
+
+def find_containing(contains_index, term, limit=None):
+    """Return (entries, comparisons). entries is None if a full scan is needed."""
+    if not term or contains_index is None:
+        return None, 0
+    try:
+        term.encode("utf-8")
+    except UnicodeEncodeError:  # part of a character: windows only start at whole ones
+        return None, 0
+    return contains_index.find(encode_field(term), limit)
 
 class DiskIndex:
     """Search a sorted index file in place, reading only the lines it needs."""
@@ -70,13 +99,14 @@ class DiskIndex:
         self.end = len(self.data)
         self.start = self.line_end(0)
         header = self.data[:self.start].decode(**INDEX_ENCODING).rstrip("\r\n").split(",")
-        if len(header) != 5 or header[3] != INDEX_FORMAT:
+        if len(header) not in (5, 6) or header[3] != INDEX_FORMAT:
             self.data.close()
             raise IndexFileError(
                 "The index is in an older format. Rebuild it with index.py, "
                 "or with make build and then make index."
             )
         self.count = int(header[4])
+        self.build_id = header[5] if len(header) == 6 else ""
 
     def __enter__(self):
         return self
@@ -120,6 +150,18 @@ class DiskIndex:
                 break
             found_files.append(record)
             position = self.line_end(position)
+        return SearchStats(found_files, comparisons, False)
+
+    def search_contains_index(self, contains_index, target):
+        """Search with the contains index. Return None if a full scan is needed."""
+        entries, comparisons = find_containing(contains_index, target, limit=self.count)
+        if entries is None:
+            return None
+        found_files = []
+        for position, _, count in entries:
+            for _ in range(count):
+                found_files.append(self.record(position))
+                position = self.line_end(position)
         return SearchStats(found_files, comparisons, False)
 
     def search_contains(self, target):
@@ -451,7 +493,7 @@ def build_search_result(pattern, match_term, stats, files_searched):
         "files_searched": files_searched,
     }
 
-def execute_search(pattern, file_list, rev_file_list):
+def execute_search(pattern, file_list, rev_file_list, contains_index=None):
     """Search indexes that are already in memory. Used by the API."""
     kind, term = parse_pattern(pattern)
     files = rev_file_list if kind == "suffix" else file_list
@@ -459,7 +501,14 @@ def execute_search(pattern, file_list, rev_file_list):
     if kind == "suffix":
         stats = binary_search_startswith(files, term[::-1])
     elif kind == "contains":
-        stats = search_contains(files, term)
+        entries, comparisons = find_containing(
+            contains_index, term, limit=len(files) // SCAN_RATIO
+        )
+        if entries is None:
+            stats = search_contains(files, term)
+        else:
+            found_files = [f for _, row, count in entries for f in files[row:row + count]]
+            stats = SearchStats(found_files, comparisons, False)
     elif kind == "prefix":
         stats = binary_search_startswith(files, term)
     else:
@@ -467,17 +516,28 @@ def execute_search(pattern, file_list, rev_file_list):
 
     return build_search_result(pattern, term, stats, len(files))
 
-def search_disk(pattern, forward_path=FORWARD_PATH, reverse_path=REVERSE_PATH):
+def search_disk(pattern, forward_path=FORWARD_PATH, reverse_path=REVERSE_PATH, contains_path=CONTAINS_PATH):
     """Search the index files without loading them. Used by the command line."""
     kind, term = parse_pattern(pattern)
+    contains_missing = False
     with DiskIndex(reverse_path if kind == "suffix" else forward_path) as index:
         if kind == "suffix":
             stats = index.search_sorted(term[::-1], prefix=True)
         elif kind == "contains":
-            stats = index.search_contains(term)
+            contains_index = ContainsIndex.open(contains_path, index.build_id)
+            stats = None
+            if contains_index is None:
+                contains_missing = True
+            else:
+                stats = index.search_contains_index(contains_index, term)
+                contains_index.close()
+            if stats is None:
+                stats = index.search_contains(term)
         else:
             stats = index.search_sorted(term, prefix=kind == "prefix")
-        return build_search_result(pattern, term, stats, index.count)
+        result = build_search_result(pattern, term, stats, index.count)
+        result["contains_missing"] = contains_missing
+        return result
 
 def file_to_dict(file_data):
     return {
@@ -529,6 +589,8 @@ def main():
         return
 
     search_result = search_disk(args[0])
+    if search_result["contains_missing"]:
+        print("No contains index, so this was a full scan. Rebuild the index to fix that.", file=sys.stderr)
     found_file = search_result["results"]
     stats = search_result["stats"]
     files_searched = search_result["files_searched"]

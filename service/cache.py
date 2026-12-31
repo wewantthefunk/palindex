@@ -1,7 +1,7 @@
 import os
 import time
 
-from find import load_index
+from find import load_contains_index, load_index
 from service.rwlock import ReadWriteLock
 
 
@@ -9,6 +9,7 @@ class IndexCache:
     def __init__(self):
         self.forward_index = []
         self.reverse_index = []
+        self.contains_index = None
         self.loaded_at = None
         self.load_seconds = 0.0
         self._lock = ReadWriteLock()
@@ -17,6 +18,9 @@ class IndexCache:
         )
         self.reverse_path = os.environ.get(
             "INDEX_REVERSE_PATH", "/data/rev_sorted_files.csv"
+        )
+        self.contains_path = os.environ.get(
+            "INDEX_CONTAINS_PATH", "/data/contains.idx"
         )
 
     @property
@@ -36,8 +40,10 @@ class IndexCache:
         started_at = time.perf_counter()
         forward_index = load_index(self.forward_path)
         reverse_index = load_index(self.reverse_path)
+        contains_index = load_contains_index(self.contains_path, self.forward_path)
         self.forward_index = forward_index
         self.reverse_index = reverse_index
+        self.contains_index = contains_index
         self.load_seconds = time.perf_counter() - started_at
         self.loaded_at = time.time()
 
@@ -52,6 +58,7 @@ class IndexCache:
             "loaded": self.is_loaded,
             "forward_files": len(self.forward_index),
             "reverse_files": len(self.reverse_index),
+            "contains_index": self.contains_index is not None,
             "load_seconds": round(self.load_seconds, 3),
             "loaded_at": self.loaded_at,
             "forward_path": self.forward_path,
