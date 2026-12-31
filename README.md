@@ -1,4 +1,4 @@
-# filefind
+# palindex
 
 A lightweight file search tool that builds a sorted filename index and searches it with binary search. Designed for fast lookups across large directory trees without relying on external tools like `locate`.
 
@@ -24,8 +24,8 @@ All searches are case-insensitive.
 Clone the repository and use the scripts from the project directory:
 
 ```bash
-git clone https://github.com/wewantthefunk/filefind.git
-cd filefind
+git clone https://github.com/wewantthefunk/palindex.git
+cd palindex
 ```
 
 Create a `list.idx` file with the directories you want to index (one path per line):
@@ -46,11 +46,11 @@ To call `find.py` without `cd` into the project directory, add the repo to your 
 
 ```bash
 # Add to PATH (add this line to ~/.bashrc or ~/.zshrc)
-export PATH="$PATH:/path/to/filefind"
+export PATH="$PATH:/path/to/palindex"
 
 # Or symlink into a directory already on your PATH
-ln -s /path/to/filefind/find.py ~/.local/bin/filefind
-ln -s /path/to/filefind/index.py ~/.local/bin/filefind-index
+ln -s /path/to/palindex/find.py ~/.local/bin/palindex
+ln -s /path/to/palindex/index.py ~/.local/bin/palindex-index
 ```
 
 When using symlinks, run the scripts from the project directory the first time so `list.idx` and the CSV indexes are created in the right place. Alternatively, keep a dedicated clone as your index location and always run commands from there.
@@ -162,7 +162,7 @@ python3 find.py --cache --info
 python3 find.py --cache --url http://localhost:8080 readme.md
 ```
 
-This uses the same output format as local search. The API URL defaults to `http://localhost:8080` and can be set with `--url` or the `FILEFIND_API_URL` environment variable.
+This uses the same output format as local search. The API URL defaults to `http://localhost:8080` and can be set with `--url` or the `PALINDEX_API_URL` environment variable.
 
 #### Read file contents (`--read`)
 

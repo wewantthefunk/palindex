@@ -1,7 +1,7 @@
 .PHONY: build up down
 
-IMAGE := filefind-api
-CONTAINER := filefind-api
+IMAGE := palindex-api
+CONTAINER := palindex-api
 PORT := 8080
 
 build:

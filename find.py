@@ -11,7 +11,7 @@ from collections import namedtuple
 FileData = namedtuple('FileData', ['search_file_name', 'filename', 'folder_location'])
 SearchStats = namedtuple('SearchStats', ['files', 'comparisons', 'linear_scan'])
 
-DEFAULT_API_URL = os.environ.get("FILEFIND_API_URL", "http://localhost:8080")
+DEFAULT_API_URL = os.environ.get("PALINDEX_API_URL", "http://localhost:8080")
 
 def load_index(path):
     records = []
