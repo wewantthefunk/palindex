@@ -214,6 +214,8 @@ make up
 
 The CSV files are mounted read-only from the project directory into `/data` inside the container.
 
+The API has no authentication, so it is published on `127.0.0.1` only. Don't expose it on other interfaces without putting access control in front of it.
+
 ### Endpoints
 
 | Method | Path | Description |
