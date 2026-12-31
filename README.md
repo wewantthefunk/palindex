@@ -120,7 +120,7 @@ python3 index.py
 
 # 3. Search
 python3 find.py readme.md
-python3 find.py *.py
+python3 find.py '*.py'
 python3 find.py --info
 ```
 
@@ -191,13 +191,13 @@ python3 find.py --info
 python3 find.py readme.md
 
 # Files starting with "readme"
-python3 find.py readme*
+python3 find.py 'readme*'
 
 # Files ending with ".md"
-python3 find.py *.md
+python3 find.py '*.md'
 
 # Files containing "readme"
-python3 find.py *readme*
+python3 find.py '*readme*'
 
 # Print file contents instead of paths
 python3 find.py --read requirements.txt
@@ -213,7 +213,7 @@ When the Docker API is running (`make up`), search via the in-memory cache inste
 ```bash
 python3 find.py --cache readme.md
 python3 find.py --cache '*2d2.png'
-python3 find.py --cache --verbose readme*
+python3 find.py --cache --verbose 'readme*'
 python3 find.py --cache --info
 python3 find.py --cache --url http://localhost:8080 readme.md
 ```
@@ -235,7 +235,7 @@ Print only the full path for each match, one per line. When `--small` is used, `
 
 ```bash
 python3 find.py --small requirements.txt
-python3 find.py --cache --small readme*
+python3 find.py --cache --small 'readme*'
 ```
 
 ## Web API (Docker)
