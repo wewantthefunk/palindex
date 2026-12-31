@@ -5,7 +5,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY find.py index.py contains_index.py ./
+COPY engine.py contains_index.py find.py index.py ./
 COPY service/ service/
 
 ENV PALINDEX_DATA_DIR=/data

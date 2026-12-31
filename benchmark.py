@@ -13,15 +13,15 @@ import sys
 import tempfile
 import time
 
-from find import (
-    FileData,
+from engine import (
     execute_search,
-    load_contains_index,
-    load_index,
+    load_indexes,
     search_contains,
     search_disk,
+    write_indexes,
 )
-from index import write_indexes
+from find import FileData
+from index import COLUMNS
 
 WORDS = [
     "account", "backup", "budget", "client", "config", "data", "design",
@@ -44,14 +44,6 @@ def generate_files(count, seed):
         name = f"{first}_{second}_{rng.randrange(1_000_000):06d}.{rng.choice(EXTENSIONS)}"
         files.append((name, f"/home/you/{rng.choice(WORDS)}/{rng.choice(WORDS)}"))
     return files
-
-
-def sorted_records(files, reverse):
-    records = []
-    for name, folder in files:
-        key = name.lower()
-        records.append(FileData(key[::-1] if reverse else key, name, folder))
-    return sorted(records)
 
 
 def run_command(folder, pattern):
@@ -116,10 +108,7 @@ def main():
         reverse_path = os.path.join(folder, "rev_sorted_files.csv")
         contains_path = os.path.join(folder, "contains.idx")
         paths = (forward_path, reverse_path, contains_path)
-        write_seconds, _ = timed(
-            write_indexes, sorted_records(files, reverse=False),
-            sorted_records(files, reverse=True), *paths,
-        )
+        write_seconds, _ = timed(write_indexes, COLUMNS, files, *paths)
         sizes = [os.path.getsize(path) for path in paths]
 
         # Before loading anything, so a large heap can't slow these down.
@@ -131,18 +120,15 @@ def main():
             pattern: median_time(options.repeat, run_command, folder, pattern)[0]
             for _, pattern in searches
         }
-        forward_seconds, forward = timed(load_index, forward_path)
-        reverse_seconds, reverse = timed(load_index, reverse_path)
-        contains_seconds, contains = timed(load_contains_index, contains_path, forward_path)
+        load_seconds, (forward, reverse, contains) = timed(
+            load_indexes, *paths, FileData._make
+        )
 
-    print(f"\nWriting the index files took {write_seconds:.1f} s")
+    print(f"\nSorting and writing the index files took {write_seconds:.1f} s")
     for label, size in zip(("forward", "reversed", "contains"), sizes):
         print(f"  {label + ' index':<16}{size / 1e6:6.0f} MB")
 
-    print("\nIndex load time (API only, not included in the in-memory times below)")
-    print(f"  forward index   {forward_seconds:8.3f} s")
-    print(f"  reversed index  {reverse_seconds:8.3f} s")
-    print(f"  contains index  {contains_seconds:8.3f} s")
+    print(f"\nLoading the index took {load_seconds:.2f} s (API only, not included in memory times)")
 
     print(f"\nSearch time in ms (median of {options.repeat}, index files in the disk cache)")
     print("  in memory: index already loaded, as in the API")

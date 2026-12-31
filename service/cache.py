@@ -1,7 +1,8 @@
 import os
 import time
 
-from find import load_contains_index, load_index
+from engine import load_indexes
+from find import FileData
 from service.rwlock import ReadWriteLock
 
 
@@ -38,9 +39,9 @@ class IndexCache:
 
     def _load_unlocked(self):
         started_at = time.perf_counter()
-        forward_index = load_index(self.forward_path)
-        reverse_index = load_index(self.reverse_path)
-        contains_index = load_contains_index(self.contains_path, self.forward_path)
+        forward_index, reverse_index, contains_index = load_indexes(
+            self.forward_path, self.reverse_path, self.contains_path, make=FileData._make
+        )
         self.forward_index = forward_index
         self.reverse_index = reverse_index
         self.contains_index = contains_index
@@ -57,7 +58,9 @@ class IndexCache:
         return {
             "loaded": self.is_loaded,
             "forward_files": len(self.forward_index),
-            "reverse_files": len(self.reverse_index),
+            # The reversed index has one entry per distinct name, covering every file.
+            "reverse_files": len(self.forward_index),
+            "distinct_names": len(self.reverse_index),
             "contains_index": self.contains_index is not None,
             "load_seconds": round(self.load_seconds, 3),
             "loaded_at": self.loaded_at,

@@ -17,12 +17,14 @@ build:
 index:
 	./docker-index.sh $(IMAGE)
 	@if [ -n "$$(docker ps -q -f name=^$(CONTAINER)$$)" ]; then \
-		docker exec $(CONTAINER) python -c "import urllib.request as r; r.urlopen(r.Request('http://localhost:8080/cache/refresh', method='POST'))" \
-		&& echo "Reloaded the index in the running API."; \
+		docker exec $(CONTAINER) python -c "import urllib.request as r; r.urlopen(r.Request('http://localhost:8080/cache/refresh', method='POST'))" 2>/dev/null \
+		&& echo "Reloaded the index in the running API." \
+		|| { echo "The index was built, but the running API couldn't load it. Run: make up"; exit 1; }; \
 	fi
 
 up:
 	@test -f data/sorted_files.csv || { echo "No index yet. Run: make index"; exit 1; }
+	@head -n 1 data/sorted_files.csv | grep -q '^palindex,v3,' || { echo "The index is in an older format. Run: make index"; exit 1; }
 	@$(STOP)
 	docker run -d --rm --name $(CONTAINER) \
 		-p 127.0.0.1:$(PORT):8080 \

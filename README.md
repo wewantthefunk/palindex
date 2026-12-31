@@ -8,7 +8,7 @@ In a sorted list of filenames, everything starting with `readme` sits together, 
 
 Palindex keeps a second sorted list with each filename reversed. `draft.md` is stored as `dm.tfard`, so every `.md` file starts with `dm.` and they sit together again. A suffix search becomes a prefix search on the reversed list, and binary search works for both.
 
-The cost is a second index file, about the same size as the first.
+The reversed list doesn't repeat the full records. Each entry holds a reversed name and a pointer to its rows in the first list. For a real index of one million files, that makes it 26 MB instead of 154 MB.
 
 ## What about text in the middle?
 
@@ -43,19 +43,20 @@ Median times in milliseconds for 500,000 generated filenames:
 
 | Search | Matches | In memory (API) | On disk | Whole `find.py` command |
 |--------|--------:|----------:|--------:|------------------------:|
-| Exact | 1 | 0.004 | 0.12 | 46 |
-| Prefix | 1 | 0.006 | 0.12 | 46 |
-| Suffix | 1 | 0.007 | 0.12 | 46 |
-| Suffix, `*.md` | 27,843 | 6.8 | 51 | 113 |
-| Contains | 1 | 0.009 | 0.35 | 47 |
-| Contains, `*e*` | 448,436 | 33 | 1,010 | 1,305 |
+| Exact | 1 | 0.004 | 0.12 | 44 |
+| Prefix | 1 | 0.006 | 0.11 | 45 |
+| Suffix | 1 | 0.007 | 0.14 | 43 |
+| Suffix, `*.md` | 27,843 | 15 | 106 | 161 |
+| Contains | 1 | 0.008 | 0.34 | 43 |
+| Contains, `*e*` | 448,436 | 36 | 1,239 | 1,237 |
 
-- **In memory** doesn't include loading, which took about 0.5 s for each of the two CSV indexes and 0.04 s for the contains index. It also leaves out the API's HTTP overhead.
+- **In memory** doesn't include loading, which took about 0.8 s. It also leaves out the API's HTTP overhead.
 - **On disk** includes opening the index files. They were already in the operating system's disk cache, so the first search after a restart will be slower.
 - **Whole command** is what you wait for. For narrow searches, nearly all of it is Python starting up. When `find.py` loaded the index on every run, the same searches took about 610 ms.
 - **Very common text is still a full scan.** When most files match, as with `*e*`, collecting the matches is the slow part and an index can't help. Palindex notices and scans instead.
 - **Without the extra indexes**, narrow suffix and contains searches would be full scans too: 20 and 24 ms in memory, instead of under 0.01 ms.
-- **The cost is disk space and indexing time.** The three files take 37, 37 and 67 MB, and took about 8 s to write.
+- **Pointers cost a little time on broad suffix searches**, because every match is looked up in the forward index.
+- **The cost is disk space and indexing time.** The forward, reversed and contains files take 37, 21 and 67 MB, and took about 9 s to sort and write.
 
 Measured on an AMD Ryzen 7 6800H with Python 3.14.4 on Linux. Run it yourself with `python3 benchmark.py`.
 
@@ -70,6 +71,16 @@ list.idx  →  index.py  →  sorted_files.csv + rev_sorted_files.csv + contains
 3. Run `find.py` with a search pattern to query the index.
 
 All searches are case-insensitive.
+
+The search itself knows nothing about files. It finds a key and returns the record attached to it, whatever that record holds:
+
+| Module | Job |
+|--------|-----|
+| `engine.py` | Builds, reads and searches the indexes, for any records with a text key |
+| `contains_index.py` | The suffix array behind contains searches |
+| `index.py` | Walks folders and hands the engine one record per file: filename and folder |
+| `find.py` | The command line: prints paths and file contents |
+| `service/` | The HTTP API |
 
 ## Requirements
 
@@ -176,10 +187,10 @@ Scans every file under the directories in `list.idx` and writes three index file
 | File | Purpose |
 |------|---------|
 | `sorted_files.csv` | Forward index — search key is the lowercase filename |
-| `rev_sorted_files.csv` | Reverse index — search key is the filename reversed (for suffix searches) |
+| `rev_sorted_files.csv` | Reverse index — every distinct filename reversed, pointing to its rows in the forward index (for suffix searches) |
 | `contains.idx` | Contains index — every window of every distinct filename, sorted (for contains searches) |
 
-Each CSV has columns: `Search`, `Filename`, `Folder Location`. The header row also holds the format version, the number of files and an ID that ties it to the contains index. Line breaks in filenames are escaped, so each file takes exactly one line.
+The forward index has the columns `Search`, `Filename` and `Folder Location`. The reversed index has `Reversed`, `Offset`, `Row` and `Count`: where that name's rows start in the forward index, in bytes and in rows, and how many there are. A line above the column names holds the format version, the number of rows and an ID shared by all three files, so files from different builds are never mixed. Line breaks in filenames are escaped, so each row takes exactly one line.
 
 ```bash
 python3 index.py

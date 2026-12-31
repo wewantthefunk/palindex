@@ -4,17 +4,19 @@ import unittest
 from io import StringIO
 from unittest.mock import patch
 
-from find import (
-    FileData,
+from engine import (
     binary_search,
     binary_search_startswith,
     execute_search,
+    search_contains,
+    search_prefix,
+)
+from find import (
+    FileData,
     parse_args,
     print_match,
     print_read_results,
     print_small_results,
-    search_contains,
-    search_prefix,
 )
 
 
@@ -147,10 +149,12 @@ class TestExecuteSearch(unittest.TestCase):
             ("R2D2.png", "/home/you/Downloads"),
             ("thunderbird-old2.png", "/usr/share/icons"),
         ])
-        self.reverse = make_reverse_index([
-            ("R2D2.png", "/home/you/Downloads"),
-            ("thunderbird-old2.png", "/usr/share/icons"),
-        ])
+        # Each distinct name backwards, then its byte offset (only used on disk),
+        # first row and row count.
+        names = [f.search_file_name for f in self.forward]
+        self.reverse = sorted(
+            (name[::-1], 0, names.index(name), names.count(name)) for name in set(names)
+        )
 
     def test_exact_search(self):
         result = execute_search("requirements.txt", self.forward, self.reverse)
@@ -167,6 +171,12 @@ class TestExecuteSearch(unittest.TestCase):
         result = execute_search("*2d2.png", self.forward, self.reverse)
         names = [f.filename for f in result["results"]]
         self.assertEqual(names, ["R2D2.png"])
+
+    def test_suffix_search_follows_pointers_to_every_duplicate(self):
+        result = execute_search("*ments.txt", self.forward, self.reverse)
+        folders = [f.folder_location for f in result["results"]]
+        self.assertEqual(folders, ["/tmp/a", "/tmp/b"])
+        self.assertEqual(result["files_searched"], len(self.forward))
 
     def test_contains_search(self):
         result = execute_search("*readme*", self.forward, self.reverse)

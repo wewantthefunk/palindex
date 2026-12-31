@@ -14,7 +14,6 @@ File layout:
     positions  the start of every window, sorted by the text found there
 """
 import mmap
-import os
 import struct
 import sys
 from array import array
@@ -60,14 +59,12 @@ def write_contains_index(path, build_id, names, encode):
     def window(position):
         return data[position:data.find(b"\n", position) + 1]
 
-    temp_path = path + ".tmp"
-    with open(temp_path, "wb") as handle:
+    with open(path, "wb") as handle:
         handle.write(header.encode("ascii").ljust(HEADER_SIZE))
         handle.write(memoryview(data)[HEADER_SIZE:])
         # Sorting one group of windows at a time keeps the memory use low.
         for group in sorted(windows):
             array(typecode, sorted(windows.pop(group), key=window)).tofile(handle)
-    os.replace(temp_path, path)
 
 
 class ContainsIndex:

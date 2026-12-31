@@ -20,7 +20,7 @@ class TestRunFromAnywhere(unittest.TestCase):
 
         self.data = os.path.join(self.install, "data")
         os.mkdir(self.data)
-        for script in ("find.py", "index.py", "contains_index.py"):
+        for script in ("find.py", "index.py", "engine.py", "contains_index.py"):
             shutil.copy(os.path.join(REPO, script), self.install)
         os.symlink(os.path.join(self.install, "find.py"), os.path.join(self.bin, "palindex"))
         os.symlink(os.path.join(self.install, "index.py"), os.path.join(self.bin, "palindex-index"))

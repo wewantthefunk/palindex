@@ -5,7 +5,8 @@ import uuid
 from collections import deque
 from dataclasses import dataclass, field
 
-from find import execute_search, file_to_dict
+from engine import execute_search
+from find import file_to_dict
 from service.cache import index_cache
 
 
