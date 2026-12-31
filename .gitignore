@@ -1,0 +1,11 @@
+.vscode/
+.cursor/
+.codex/
+.claude/
+*.csv
+*.idx
+*.tmp
+*.txt
+release.sh
+__pycache__/
+!requirements.txt

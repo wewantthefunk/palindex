@@ -1,0 +1,12 @@
+services:
+  filefind-api:
+    build: .
+    ports:
+      - "8080:8080"
+    volumes:
+      - .:/data:ro
+    environment:
+      INDEX_FORWARD_PATH: /data/sorted_files.csv
+      INDEX_REVERSE_PATH: /data/rev_sorted_files.csv
+      SEARCH_WORKERS: 4
+      SEARCH_TIMEOUT: 120
