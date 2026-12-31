@@ -4,6 +4,12 @@ IMAGE := palindex-api
 CONTAINER := palindex-api
 PORT := 8080
 
+# Docker removes a stopped container in the background, so wait for its name to be free.
+STOP = docker stop $(CONTAINER) 2>/dev/null; \
+	for i in 1 2 3 4 5 6 7 8 9 10; do \
+		docker inspect $(CONTAINER) >/dev/null 2>&1 || break; sleep 0.5; \
+	done
+
 build:
 	docker build -t $(IMAGE) .
 
@@ -17,7 +23,7 @@ index:
 
 up:
 	@test -f data/sorted_files.csv || { echo "No index yet. Run: make index"; exit 1; }
-	@docker stop $(CONTAINER) 2>/dev/null || true
+	@$(STOP)
 	docker run -d --rm --name $(CONTAINER) \
 		-p 127.0.0.1:$(PORT):8080 \
 		-v "$(CURDIR)/data:/data:ro" \
@@ -25,7 +31,7 @@ up:
 		$(IMAGE)
 
 down:
-	@docker stop $(CONTAINER) 2>/dev/null || true
+	@$(STOP)
 
 # Make the palindex command available from any folder.
 install:
