@@ -1,6 +1,48 @@
 # palindex
 
-A lightweight file search tool that builds a sorted filename index and searches it with binary search. Designed for fast lookups across large directory trees without relying on external tools like `locate`.
+Palindex finds files by name. It walks the folders you choose once, saves a sorted index of the filenames, and answers searches from that index instead of the disk. Use it from the command line, or run the optional HTTP API, which keeps the index in memory between searches.
+
+## Why a reversed index?
+
+In a sorted list of filenames, everything starting with `readme` sits together, so binary search finds it in a few steps. That doesn't help with `*.md`: names that share an ending are scattered through the list, and every one has to be checked.
+
+Palindex keeps a second sorted list with each filename reversed. `draft.md` is stored as `dm.tfard`, so every `.md` file starts with `dm.` and they sit together again. A suffix search becomes a prefix search on the reversed list, and binary search works for both.
+
+The cost is a second index file, about the same size as the first.
+
+## Example
+
+```console
+$ echo "/home/you/projects" > list.idx
+$ python3 index.py
+$ python3 find.py '*.md'
+Searching ...
+/home/you/projects/palindex/README.md
+/home/you/projects/blog/draft.md
+
+2 files found.
+```
+
+Put patterns containing `*` in quotes so your shell doesn't expand them first.
+
+## Benchmark
+
+500,000 generated filenames, with the index already in memory:
+
+| Search | Matches | Median time | Method |
+|--------|--------:|------------:|--------|
+| Exact | 1 | 0.003 ms | Binary search |
+| Prefix | 1 | 0.006 ms | Binary search |
+| Suffix | 1 | 0.006 ms | Binary search on the reversed index |
+| Suffix, `*.md` | 27,843 | 7 ms | Binary search, then collecting every match |
+| Contains | 1 | 43 ms | Full scan |
+| Suffix without the reversed index | 1 | 39 ms | Full scan, for comparison |
+
+**Loading the index is not included in those times.** It took about 0.6 s for each of the two indexes. The command-line tool loads one index on every run, so loading takes far longer than the search itself. The API loads both once at startup and keeps them in memory.
+
+**Contains searches (`*text*`) are full scans.** Neither index helps them, so they check every filename and slow down as the index grows.
+
+Measured on an AMD Ryzen 7 6800H with Python 3.14.4 on Linux. The searches ran directly in Python, without the API's HTTP overhead. Run it yourself with `python3 benchmark.py`.
 
 ## How it works
 
@@ -16,8 +58,8 @@ All searches are case-insensitive.
 
 ## Requirements
 
-- Python 3
-- Standard library only (`os`, `csv`, `sys`) — no dependencies to install
+- **Command-line tools** (`index.py`, `find.py`) and the benchmark: Python 3, standard library only.
+- **Web API** (`service/`): also needs Flask and Gunicorn, listed in `requirements.txt`. The Docker image installs them for you.
 
 ## Installation
 
