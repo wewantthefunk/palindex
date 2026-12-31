@@ -18,6 +18,8 @@ class TestRunFromAnywhere(unittest.TestCase):
             self.make_dir(name) for name in ("palindex", "bin", "elsewhere", "docs")
         )
 
+        self.data = os.path.join(self.install, "data")
+        os.mkdir(self.data)
         for script in ("find.py", "index.py"):
             shutil.copy(os.path.join(REPO, script), self.install)
         os.symlink(os.path.join(self.install, "find.py"), os.path.join(self.bin, "palindex"))
@@ -32,12 +34,13 @@ class TestRunFromAnywhere(unittest.TestCase):
         return path
 
     def write_list(self, text):
-        with open(os.path.join(self.install, "list.idx"), "w") as handle:
+        with open(os.path.join(self.data, "list.idx"), "w") as handle:
             handle.write(text)
 
-    def run_script(self, *command):
+    def run_script(self, *command, **env):
         result = subprocess.run(
-            command, cwd=self.elsewhere, capture_output=True, text=True, timeout=30
+            command, cwd=self.elsewhere, env={**os.environ, **env},
+            capture_output=True, text=True, timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
@@ -66,6 +69,22 @@ class TestRunFromAnywhere(unittest.TestCase):
         self.write_list("../docs\n\n")
         self.check_search(
             os.path.join(self.bin, "palindex-index"), os.path.join(self.bin, "palindex")
+        )
+
+    def test_scan_root_is_left_out_of_the_index(self):
+        """Docker mounts host folders under a prefix; results show host paths."""
+        self.write_list("/docs\n")
+        self.run_script(os.path.join(self.install, "index.py"), PALINDEX_SCAN_ROOT=self.root)
+        output = self.run_script(os.path.join(self.install, "find.py"), "--small", "*.md")
+        self.assertEqual(output, "/docs/draft.md\n")
+
+    def test_data_dir_can_be_changed(self):
+        other = self.make_dir("other")
+        with open(os.path.join(other, "list.idx"), "w") as handle:
+            handle.write(self.docs + "\n")
+        self.run_script(os.path.join(self.install, "index.py"), PALINDEX_DATA_DIR=other)
+        self.assertEqual(
+            sorted(os.listdir(other)), ["list.idx", "rev_sorted_files.csv", "sorted_files.csv"]
         )
 
 

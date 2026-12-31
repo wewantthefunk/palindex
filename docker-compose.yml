@@ -1,12 +1,12 @@
 services:
   palindex-api:
     build: .
+    image: palindex-api
+    container_name: palindex-api
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
-      - .:/data:ro
+      - ./data:/data:ro
     environment:
-      INDEX_FORWARD_PATH: /data/sorted_files.csv
-      INDEX_REVERSE_PATH: /data/rev_sorted_files.csv
       SEARCH_WORKERS: 4
       SEARCH_TIMEOUT: 120

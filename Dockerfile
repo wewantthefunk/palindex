@@ -5,9 +5,10 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY find.py .
+COPY find.py index.py ./
 COPY service/ service/
 
+ENV PALINDEX_DATA_DIR=/data
 ENV INDEX_FORWARD_PATH=/data/sorted_files.csv
 ENV INDEX_REVERSE_PATH=/data/rev_sorted_files.csv
 ENV SEARCH_WORKERS=4

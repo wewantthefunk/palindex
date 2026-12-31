@@ -1,5 +1,6 @@
 .git
 __pycache__
+data
 *.pyc
 .vscode
 .cursor

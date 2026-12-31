@@ -1,4 +1,4 @@
-.PHONY: build up down
+.PHONY: build index up down search
 
 IMAGE := palindex-api
 CONTAINER := palindex-api
@@ -7,15 +7,27 @@ PORT := 8080
 build:
 	docker build -t $(IMAGE) .
 
+# Rebuild the index, then reload it if the API is running.
+index:
+	./docker-index.sh $(IMAGE)
+	@if [ -n "$$(docker ps -q -f name=^$(CONTAINER)$$)" ]; then \
+		docker exec $(CONTAINER) python -c "import urllib.request as r; r.urlopen(r.Request('http://localhost:8080/cache/refresh', method='POST'))" \
+		&& echo "Reloaded the index in the running API."; \
+	fi
+
 up:
+	@test -f data/sorted_files.csv || { echo "No index yet. Run: make index"; exit 1; }
 	@docker stop $(CONTAINER) 2>/dev/null || true
 	docker run -d --rm --name $(CONTAINER) \
 		-p 127.0.0.1:$(PORT):8080 \
-		-v "$(CURDIR):/data:ro" \
-		-e INDEX_FORWARD_PATH=/data/sorted_files.csv \
-		-e INDEX_REVERSE_PATH=/data/rev_sorted_files.csv \
+		-v "$(CURDIR)/data:/data:ro" \
 		-e SEARCH_WORKERS=4 \
 		$(IMAGE)
 
 down:
 	@docker stop $(CONTAINER) 2>/dev/null || true
+
+# Usage: make search PATTERN='*.md' [ARGS=--small]
+export PATTERN
+search:
+	@docker exec -e PATTERN $(CONTAINER) sh -c 'exec python find.py --cache "$$@" "$$PATTERN"' sh $(ARGS)

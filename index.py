@@ -4,9 +4,12 @@ import csv
 
 # Resolve symlinks so the index is found from any working directory.
 BASE_DIR = os.path.dirname(os.path.realpath(__file__))
-LIST_PATH = os.path.join(BASE_DIR, 'list.idx')
-FORWARD_PATH = os.path.join(BASE_DIR, 'sorted_files.csv')
-REVERSE_PATH = os.path.join(BASE_DIR, 'rev_sorted_files.csv')
+DATA_DIR = os.environ.get('PALINDEX_DATA_DIR', os.path.join(BASE_DIR, 'data'))
+LIST_PATH = os.path.join(DATA_DIR, 'list.idx')
+FORWARD_PATH = os.path.join(DATA_DIR, 'sorted_files.csv')
+REVERSE_PATH = os.path.join(DATA_DIR, 'rev_sorted_files.csv')
+# In Docker, host folders are mounted under this prefix. It is left out of the index.
+SCAN_ROOT = os.environ.get('PALINDEX_SCAN_ROOT', '')
 
 class FileData:
     def __init__(self, search_file_name, filename, folder_location):
@@ -35,12 +38,13 @@ def main():
     rev_file_list = []
 
     for folder in folders:
-        for root, dirs, files in os.walk(folder):
+        for root, dirs, files in os.walk(SCAN_ROOT + folder):
+            location = root[len(SCAN_ROOT):]
             for filename in files:
                 filename = filename.strip().replace('\u202f', '')
-                file_data = FileData(filename.lower(), filename, root)
+                file_data = FileData(filename.lower(), filename, location)
                 file_list.append(file_data)
-                rev_file_data = FileData(filename.lower()[::-1], filename, root)
+                rev_file_data = FileData(filename.lower()[::-1], filename, location)
                 rev_file_list.append(rev_file_data)
 
     sorted_files = quick_sort(file_list)

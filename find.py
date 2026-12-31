@@ -14,9 +14,10 @@ SearchStats = namedtuple('SearchStats', ['files', 'comparisons', 'linear_scan'])
 
 # Resolve symlinks so the index is found from any working directory.
 BASE_DIR = os.path.dirname(os.path.realpath(__file__))
-LIST_PATH = os.path.join(BASE_DIR, 'list.idx')
-FORWARD_PATH = os.path.join(BASE_DIR, 'sorted_files.csv')
-REVERSE_PATH = os.path.join(BASE_DIR, 'rev_sorted_files.csv')
+DATA_DIR = os.environ.get('PALINDEX_DATA_DIR', os.path.join(BASE_DIR, 'data'))
+LIST_PATH = os.path.join(DATA_DIR, 'list.idx')
+FORWARD_PATH = os.path.join(DATA_DIR, 'sorted_files.csv')
+REVERSE_PATH = os.path.join(DATA_DIR, 'rev_sorted_files.csv')
 
 DEFAULT_API_URL = os.environ.get("PALINDEX_API_URL", "http://localhost:8080")
 

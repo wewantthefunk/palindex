@@ -13,7 +13,7 @@ The cost is a second index file, about the same size as the first.
 ## Example
 
 ```console
-$ echo "/home/you/projects" > list.idx
+$ echo "/home/you/projects" > data/list.idx
 $ python3 index.py
 $ python3 find.py '*.md'
 Searching ...
@@ -50,14 +50,15 @@ Measured on an AMD Ryzen 7 6800H with Python 3.14.4 on Linux. The searches ran d
 list.idx  →  index.py  →  sorted_files.csv + rev_sorted_files.csv  →  find.py <pattern>
 ```
 
-1. Configure which directories to index in `list.idx`.
-2. Run `index.py` to walk those directories and write sorted CSV indexes.
+1. Configure which directories to index in `data/list.idx`.
+2. Run `index.py` to walk those directories and write sorted CSV indexes to `data/`.
 3. Run `find.py` with a search pattern to query the index.
 
 All searches are case-insensitive.
 
 ## Requirements
 
+- **With Docker**: Docker, `make` and a POSIX shell. Python isn't needed on your computer.
 - **Command-line tools** (`index.py`, `find.py`) and the benchmark: Python 3, standard library only.
 - **Web API** (`service/`): also needs Flask and Gunicorn, listed in `requirements.txt`. The Docker image installs them for you.
 
@@ -70,16 +71,38 @@ git clone https://github.com/wewantthefunk/palindex.git
 cd palindex
 ```
 
-Create a `list.idx` file with the directories you want to index (one path per line):
+List the directories you want to index in `data/list.idx`, one path per line:
 
 ```bash
-echo "/home/you/projects" > list.idx
+echo "/home/you/projects" > data/list.idx
 ```
 
-Build the initial index:
+Then use Docker or Python. Both use the same `data/` folder, so you can switch between them.
+
+## Run with Docker
+
+```bash
+make build                    # build the image
+make index                    # build the index
+make up                       # start the search API
+make search PATTERN='*.md'    # search
+make down                     # stop the API
+```
+
+- **The index is persistent.** `data/` is mounted from your computer, so the index survives stopping, removing or rebuilding the container.
+- **Your folders are mounted read-only**, and only while `make index` runs. Use full paths in `data/list.idx`.
+- **Run `make index` again** after changing `data/list.idx` or your files. If the API is running, it reloads the new index.
+- **Pass options with `ARGS`**, for example `make search PATTERN='*.md' ARGS=--small`. `--read` doesn't work this way, because the API container can't see your files. Run `python3 find.py --cache --read` on your computer instead.
+
+`docker compose up -d --build` also starts the API, once the index exists. Stop it with `docker compose down` before using `make up`.
+
+## Run with Python
 
 ```bash
 python3 index.py
+python3 find.py readme.md
+python3 find.py '*.py'
+python3 find.py --info
 ```
 
 ### Optional: run from anywhere
@@ -107,33 +130,16 @@ palindex-index
 palindex '*.md'
 ```
 
-`list.idx` and the CSV indexes always stay in the project directory, wherever you run the commands from.
+`list.idx` and the CSV indexes always stay in the project's `data/` folder, wherever you run the commands from. Set `PALINDEX_DATA_DIR` to use a different folder.
 
-## Quick start
-
-```bash
-# 1. Edit list.idx with the folders you want to index (one path per line)
-echo "/home/you/projects" >> list.idx
-
-# 2. Build the index
-python3 index.py
-
-# 3. Search
-python3 find.py readme.md
-python3 find.py '*.py'
-python3 find.py --info
-```
-
-Both scripts read and write `list.idx` and the CSV indexes in the project directory, not the current working directory.
-
-## Configuration: `list.idx`
+## Configuration: `data/list.idx`
 
 A plain-text file with one root directory per line. Both scripts use it:
 
 - `index.py` walks each listed directory recursively.
 - `find.py --info` prints the configured folders.
 
-Relative paths are resolved from the project directory.
+Relative paths are resolved from the project directory. `make index` needs full paths.
 
 Example:
 
@@ -148,7 +154,7 @@ Re-run `index.py` after changing `list.idx` or when you want a fresh index.
 
 ### `index.py` — build the index
 
-Scans every file under the directories in `list.idx` and writes two sorted CSV files:
+Scans every file under the directories in `list.idx` and writes two sorted CSV files to `data/`:
 
 | File | Purpose |
 |------|---------|
@@ -263,12 +269,12 @@ API request → input queue (FIFO) → search workers → output queue → API r
 Build the index first, then start the container:
 
 ```bash
-python3 index.py
 make build
+make index
 make up
 ```
 
-The CSV files are mounted read-only from the project directory into `/data` inside the container.
+The project's `data/` folder is mounted read-only as `/data` inside the API container. Nothing else from your computer is.
 
 The API has no authentication, so it is published on `127.0.0.1` only. Don't expose it on other interfaces without putting access control in front of it.
 
@@ -333,13 +339,14 @@ Environment variables (set in `docker-compose.yml`, `Makefile`, or `docker run`)
 
 | Variable | Default | Description |
 |----------|---------|-------------|
+| `PALINDEX_DATA_DIR` | `/data` | Folder with `list.idx`, used by `index.py` and `find.py` |
 | `INDEX_FORWARD_PATH` | `/data/sorted_files.csv` | Forward index CSV |
 | `INDEX_REVERSE_PATH` | `/data/rev_sorted_files.csv` | Reverse index CSV |
 | `SEARCH_WORKERS` | `4` | Background search worker threads |
 | `SEARCH_TIMEOUT` | `120` | Max seconds to wait for a queued search |
 | `PORT` | `8080` | HTTP port |
 
-The container runs one Gunicorn worker process so the cache and queues are shared in memory. Increase `SEARCH_WORKERS` to process more searches concurrently. After rebuilding indexes with `index.py`, run `POST /cache/refresh` to pick up new CSV data.
+The container runs one Gunicorn worker process so the cache and queues are shared in memory. Increase `SEARCH_WORKERS` to process more searches concurrently. `make index` reloads a running API for you. After running `index.py` directly, call `POST /cache/refresh`.
 
 ## Generated files
 
@@ -348,7 +355,7 @@ The container runs one Gunicorn worker process so the cache and queues are share
 | `sorted_files.csv` | `index.py` | Forward-sorted filename index |
 | `rev_sorted_files.csv` | `index.py` | Reverse-sorted filename index |
 
-These are listed in `.gitignore` and are meant to be generated locally.
+Both are written to `data/`. They are listed in `.gitignore` and are meant to be generated locally.
 
 ## Tips
 
