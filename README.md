@@ -25,24 +25,31 @@ Searching ...
 
 Put patterns containing `*` in quotes so your shell doesn't expand them first.
 
+## Searching without loading the index
+
+The index files are sorted, so `find.py` doesn't need to read them into memory. It jumps to the middle of the file, reads one line, decides which half to look in, and repeats. With 500,000 files, that takes about 20 steps, plus reading the matches.
+
+The API works differently: it loads both indexes once at startup and searches them in memory.
+
 ## Benchmark
 
-500,000 generated filenames, with the index already in memory:
+Median times in milliseconds for 500,000 generated filenames:
 
-| Search | Matches | Median time | Method |
-|--------|--------:|------------:|--------|
-| Exact | 1 | 0.003 ms | Binary search |
-| Prefix | 1 | 0.006 ms | Binary search |
-| Suffix | 1 | 0.006 ms | Binary search on the reversed index |
-| Suffix, `*.md` | 27,843 | 7 ms | Binary search, then collecting every match |
-| Contains | 1 | 43 ms | Full scan |
-| Suffix without the reversed index | 1 | 39 ms | Full scan, for comparison |
+| Search | Matches | In memory (API) | On disk | Whole `find.py` command |
+|--------|--------:|----------:|--------:|------------------------:|
+| Exact | 1 | 0.004 | 0.11 | 40 |
+| Prefix | 1 | 0.006 | 0.11 | 40 |
+| Suffix | 1 | 0.007 | 0.11 | 40 |
+| Suffix, `*.md` | 27,843 | 6.9 | 50 | 106 |
+| Contains | 1 | 23 | 19 | 61 |
 
-**Loading the index is not included in those times.** It took about 0.6 s for each of the two indexes. The command-line tool loads one index on every run, so loading takes far longer than the search itself. The API loads both once at startup and keeps them in memory.
+- **In memory** doesn't include loading, which took about 0.5 s for each of the two indexes. It also leaves out the API's HTTP overhead.
+- **On disk** includes opening the index file. The files were already in the operating system's disk cache, so the first search after a restart will be slower.
+- **Whole command** is what you wait for. For narrow searches, nearly all of it is Python starting up. When `find.py` loaded the index on every run, the same searches took about 610 ms.
+- **Contains searches (`*text*`) are full scans.** Neither index helps them, so they slow down as the index grows.
+- **Without the reversed index**, the suffix search would be a full scan too: 20 ms in memory instead of 0.007 ms.
 
-**Contains searches (`*text*`) are full scans.** Neither index helps them, so they check every filename and slow down as the index grows.
-
-Measured on an AMD Ryzen 7 6800H with Python 3.14.4 on Linux. The searches ran directly in Python, without the API's HTTP overhead. Run it yourself with `python3 benchmark.py`.
+Measured on an AMD Ryzen 7 6800H with Python 3.14.4 on Linux. Run it yourself with `python3 benchmark.py`.
 
 ## How it works
 
@@ -161,7 +168,7 @@ Scans every file under the directories in `list.idx` and writes two sorted CSV f
 | `sorted_files.csv` | Forward index — search key is the lowercase filename |
 | `rev_sorted_files.csv` | Reverse index — search key is the filename reversed (for suffix searches) |
 
-Each CSV has columns: `Search`, `Filename`, `Folder Location`.
+Each CSV has columns: `Search`, `Filename`, `Folder Location`. The header row also holds the format version and the number of files. Line breaks in filenames are escaped, so each file takes exactly one line.
 
 ```bash
 python3 index.py
@@ -171,7 +178,7 @@ No command-line arguments. Indexing large trees can take a while and produce lar
 
 ### `find.py` — search the index
 
-Loads the CSV indexes and searches by pattern. Matches are printed as `folder/filename`, with the matched substring highlighted in red.
+Searches the index files on disk by pattern, without loading them into memory. Matches are printed as `folder/filename`, with the matched substring highlighted in red.
 
 ```bash
 python3 find.py <pattern>
@@ -214,7 +221,7 @@ If no pattern is given, `find.py` prints a usage message.
 
 #### Cached search (`--cache`)
 
-When the Docker API is running (`make up`), search via the in-memory cache instead of loading CSV files locally:
+When the Docker API is running (`make up`), search the API's in-memory index instead of the files on disk:
 
 ```bash
 python3 find.py --cache readme.md
@@ -361,7 +368,7 @@ Both are written to `data/`. They are listed in `.gitignore` and are meant to be
 
 - **Keep `list.idx` focused** — indexing very large trees (e.g. entire home directories or `/usr`) produces huge indexes and slows both indexing and searching.
 - **Re-index when needed** — run `index.py` again after adding folders or when files on disk have changed significantly.
-- **`--info` loads the full index** — on large indexes this can take tens of seconds even though it only prints metadata.
+- **Upgrading from an older index** — if `find.py` says the index is in an older format, run `python3 index.py`, or `make build` and then `make index`.
 
 ## License
 

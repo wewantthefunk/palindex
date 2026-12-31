@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 import csv
 import json
+import mmap
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -21,19 +23,125 @@ REVERSE_PATH = os.path.join(DATA_DIR, 'rev_sorted_files.csv')
 
 DEFAULT_API_URL = os.environ.get("PALINDEX_API_URL", "http://localhost:8080")
 
+# Index files start with a header row: three column names, the format version and
+# the number of files. Each file is then exactly one line, sorted by search key.
+INDEX_FORMAT = "v2"
+INDEX_ENCODING = {"encoding": "utf-8", "errors": "surrogateescape"}
+
+ESCAPES = {"\\": "\\\\", "\n": "\\n", "\r": "\\r"}
+UNESCAPES = {escaped: char for char, escaped in ESCAPES.items()}
+
+class IndexFileError(Exception):
+    pass
+
+def escape_field(text):
+    """Escape line breaks, so that every record stays on one line."""
+    return re.sub(r"[\\\n\r]", lambda m: ESCAPES[m[0]], text)
+
+def unescape_field(text):
+    if "\\" not in text:
+        return text
+    return re.sub(r"\\[\\nr]", lambda m: UNESCAPES[m[0]], text)
+
 def load_index(path):
     records = []
-    with open(path, 'r', newline='') as csvfile:
+    with open(path, 'r', newline='', **INDEX_ENCODING) as csvfile:
         reader = csv.reader(csvfile)
-        next(reader)
+        escaped = INDEX_FORMAT in next(reader)[3:]
         for search, filename, folder in reader:
+            if escaped and ("\\" in filename or "\\" in folder):
+                search, filename, folder = map(unescape_field, (search, filename, folder))
             records.append(FileData(search, filename, folder))
     records.sort(key=lambda f: f.search_file_name.lower())
     return records
 
+class DiskIndex:
+    """Search a sorted index file in place, reading only the lines it needs."""
+
+    def __init__(self, path):
+        try:
+            with open(path, 'rb') as handle:
+                self.data = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
+        except FileNotFoundError:
+            raise IndexFileError("No index found. Build it with index.py or make index.") from None
+        except ValueError:  # an empty file can't be mapped
+            raise IndexFileError(f"{path} is empty. Rebuild it with index.py or make index.") from None
+
+        self.end = len(self.data)
+        self.start = self.line_end(0)
+        header = self.data[:self.start].decode(**INDEX_ENCODING).rstrip("\r\n").split(",")
+        if len(header) != 5 or header[3] != INDEX_FORMAT:
+            self.data.close()
+            raise IndexFileError(
+                "The index is in an older format. Rebuild it with index.py, "
+                "or with make build and then make index."
+            )
+        self.count = int(header[4])
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        self.data.close()
+
+    def line_end(self, position):
+        """Return where the line after the one at position starts."""
+        newline = self.data.find(b"\n", position)
+        return len(self.data) if newline == -1 else newline + 1
+
+    def record(self, line_start):
+        line = self.data[line_start:self.line_end(line_start)].decode(**INDEX_ENCODING)
+        return FileData(*map(unescape_field, next(csv.reader([line]))))
+
+    def first_at_least(self, target):
+        """Binary search for the first line whose key is not below target."""
+        comparisons = 0
+        low, high = self.start, self.end
+        while low < high:
+            comparisons += 1
+            middle = (low + high) // 2
+            # middle is usually partway through a line, so back up to its start.
+            line_start = max(low, self.data.rfind(b"\n", low, middle) + 1)
+            if self.record(line_start).search_file_name < target:
+                low = self.line_end(line_start)
+            else:
+                high = line_start
+        return low, comparisons
+
+    def search_sorted(self, target, prefix):
+        """Find keys equal to target, or starting with it if prefix is true."""
+        position, comparisons = self.first_at_least(target)
+        found_files = []
+        while position < self.end:
+            comparisons += 1
+            record = self.record(position)
+            key = record.search_file_name
+            if not (key.startswith(target) if prefix else key == target):
+                break
+            found_files.append(record)
+            position = self.line_end(position)
+        return SearchStats(found_files, comparisons, False)
+
+    def search_contains(self, target):
+        """Scan the whole file for target, then check each hit is in the key."""
+        # Match how index.py writes the text: escaped, with CSV quotes doubled.
+        needle = escape_field(target).replace('"', '""').encode(**INDEX_ENCODING)
+        found_files = []
+        position = self.start
+        while position < self.end:
+            hit = self.data.find(needle, position)
+            if hit == -1:
+                break
+            line_start = max(position, self.data.rfind(b"\n", position, hit) + 1)
+            record = self.record(line_start)
+            if target in record.search_file_name:
+                found_files.append(record)
+            position = self.line_end(line_start)
+        return SearchStats(found_files, self.count, True)
+
 def indexed_file_count():
-    with open(FORWARD_PATH, 'r') as csvfile:
-        return sum(1 for _ in csvfile) - 1
+    with DiskIndex(FORWARD_PATH) as index:
+        return index.count
 
 def print_info(verbose=False):
     start = time.perf_counter()
@@ -323,41 +431,53 @@ def search_contains(files, target):
 
     return SearchStats(found_files, comparisons, True)
 
-def execute_search(pattern, file_list, rev_file_list):
-    target_filename = str(pattern).lower()
-    match_term = target_filename
-    suffix_search = (
-        target_filename.startswith("*") and not target_filename.endswith("*")
-    )
+def parse_pattern(pattern):
+    """Return the kind of search and the text to look for."""
+    text = str(pattern).lower()
+    if text.startswith("*") and text.endswith("*"):
+        return "contains", text[1:-1]
+    if text.startswith("*"):
+        return "suffix", text[1:]
+    if text.endswith("*"):
+        return "prefix", text[:-1]
+    return "exact", text
 
-    if suffix_search:
-        target_filename = target_filename[1:]
-        match_term = target_filename
-        rev_target_filename = target_filename[::-1]
-        stats = binary_search_startswith(rev_file_list, rev_target_filename)
-        files_searched = len(rev_file_list)
-    else:
-        files_searched = len(file_list)
-        if target_filename.startswith("*") and target_filename.endswith("*"):
-            target_filename = target_filename[1:len(target_filename) - 1]
-            match_term = target_filename
-            stats = search_contains(file_list, target_filename)
-        elif target_filename.endswith("*"):
-            target_filename = target_filename[0:len(target_filename) - 1]
-            match_term = target_filename
-            stats = binary_search_startswith(file_list, target_filename)
-        else:
-            match_term = target_filename
-            stats = binary_search(file_list, target_filename)
-
-    results = [f for f in stats.files if f is not None]
+def build_search_result(pattern, match_term, stats, files_searched):
     return {
         "pattern": pattern,
         "match_term": match_term,
-        "results": results,
+        "results": [f for f in stats.files if f is not None],
         "stats": stats,
         "files_searched": files_searched,
     }
+
+def execute_search(pattern, file_list, rev_file_list):
+    """Search indexes that are already in memory. Used by the API."""
+    kind, term = parse_pattern(pattern)
+    files = rev_file_list if kind == "suffix" else file_list
+
+    if kind == "suffix":
+        stats = binary_search_startswith(files, term[::-1])
+    elif kind == "contains":
+        stats = search_contains(files, term)
+    elif kind == "prefix":
+        stats = binary_search_startswith(files, term)
+    else:
+        stats = binary_search(files, term)
+
+    return build_search_result(pattern, term, stats, len(files))
+
+def search_disk(pattern, forward_path=FORWARD_PATH, reverse_path=REVERSE_PATH):
+    """Search the index files without loading them. Used by the command line."""
+    kind, term = parse_pattern(pattern)
+    with DiskIndex(reverse_path if kind == "suffix" else forward_path) as index:
+        if kind == "suffix":
+            stats = index.search_sorted(term[::-1], prefix=True)
+        elif kind == "contains":
+            stats = index.search_contains(term)
+        else:
+            stats = index.search_sorted(term, prefix=kind == "prefix")
+        return build_search_result(pattern, term, stats, index.count)
 
 def file_to_dict(file_data):
     return {
@@ -408,17 +528,7 @@ def main():
                 print_cache_verbose_stats(response, time.perf_counter() - started_at)
         return
 
-    suffix_search = (
-        target_filename.startswith("*") and not target_filename.endswith("*")
-    )
-
-    if suffix_search:
-        rev_file_list = load_index(REVERSE_PATH)
-        search_result = execute_search(args[0], [], rev_file_list)
-    else:
-        file_list = load_index(FORWARD_PATH)
-        search_result = execute_search(args[0], file_list, [])
-
+    search_result = search_disk(args[0])
     found_file = search_result["results"]
     stats = search_result["stats"]
     files_searched = search_result["files_searched"]
@@ -449,5 +559,11 @@ def get_occurrences(string, substring):
     return positions
 
 if __name__ == "__main__":
-    main()
+    # Filenames can hold bytes that aren't valid UTF-8. Print them unchanged.
+    sys.stdout.reconfigure(errors="surrogateescape")
+    try:
+        main()
+    except IndexFileError as exc:
+        print(exc, file=sys.stderr)
+        sys.exit(1)
 

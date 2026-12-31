@@ -4,15 +4,17 @@ Nothing on disk is scanned: the filenames are fake, the CSV indexes are written
 to a temporary directory, and that directory is removed afterwards.
 """
 import argparse
-import csv
 import os
 import platform
 import random
 import statistics
+import subprocess
+import sys
 import tempfile
 import time
 
-from find import execute_search, load_index
+from find import FileData, execute_search, load_index, search_disk
+from index import write_index
 
 WORDS = [
     "account", "backup", "budget", "client", "config", "data", "design",
@@ -37,17 +39,22 @@ def generate_files(count, seed):
     return files
 
 
-def write_index(path, files, reverse):
-    """Write a sorted index in the same format as index.py."""
-    rows = []
+def sorted_records(files, reverse):
+    records = []
     for name, folder in files:
         key = name.lower()
-        rows.append((key[::-1] if reverse else key, name, folder))
-    rows.sort()
-    with open(path, "w", newline="") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(["Search", "Filename", "Folder Location"])
-        writer.writerows(rows)
+        records.append(FileData(key[::-1] if reverse else key, name, folder))
+    return sorted(records)
+
+
+def run_command(folder, pattern):
+    """Run find.py as a user would, including starting Python."""
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "find.py")
+    subprocess.run(
+        [sys.executable, script, "--small", pattern],
+        env={**os.environ, "PALINDEX_DATA_DIR": folder},
+        stdout=subprocess.DEVNULL, check=True,
+    )
 
 
 def timed(function, *args):
@@ -84,19 +91,6 @@ def main():
     print(f"Python {platform.python_version()}, {options.files:,} generated filenames")
     files = generate_files(options.files, options.seed)
 
-    with tempfile.TemporaryDirectory() as folder:
-        forward_path = os.path.join(folder, "sorted_files.csv")
-        reverse_path = os.path.join(folder, "rev_sorted_files.csv")
-        write_index(forward_path, files, reverse=False)
-        write_index(reverse_path, files, reverse=True)
-
-        forward_seconds, forward = timed(load_index, forward_path)
-        reverse_seconds, reverse = timed(load_index, reverse_path)
-
-    print("\nIndex load time (not included in the search times below)")
-    print(f"  forward index   {forward_seconds:8.3f} s")
-    print(f"  reversed index  {reverse_seconds:8.3f} s")
-
     # Build patterns from a real entry so the narrow searches always match.
     name = files[len(files) // 2][0].lower()
     stem = name.rsplit(".", 1)[0]
@@ -109,18 +103,43 @@ def main():
         ("contains (full scan)", f"*{stem[-6:]}*"),
     ]
 
-    print(f"\nSearch time, index already in memory (median of {options.repeat})")
-    print(f"  {'search':<30}{'pattern':<28}{'matches':>8}{'time':>14}")
+    with tempfile.TemporaryDirectory() as folder:
+        forward_path = os.path.join(folder, "sorted_files.csv")
+        reverse_path = os.path.join(folder, "rev_sorted_files.csv")
+        write_index(forward_path, sorted_records(files, reverse=False))
+        write_index(reverse_path, sorted_records(files, reverse=True))
+
+        # Before loading anything, so a large heap can't slow these down.
+        on_disk = {
+            pattern: median_time(options.repeat, search_disk, pattern, forward_path, reverse_path)[0]
+            for _, pattern in searches
+        }
+        command = {
+            pattern: median_time(options.repeat, run_command, folder, pattern)[0]
+            for _, pattern in searches
+        }
+        forward_seconds, forward = timed(load_index, forward_path)
+        reverse_seconds, reverse = timed(load_index, reverse_path)
+
+    print("\nIndex load time (API only, not included in the in-memory times below)")
+    print(f"  forward index   {forward_seconds:8.3f} s")
+    print(f"  reversed index  {reverse_seconds:8.3f} s")
+
+    print(f"\nSearch time in ms (median of {options.repeat}, index files in the disk cache)")
+    print("  in memory: index already loaded, as in the API")
+    print("  on disk:   opening the index file and searching it")
+    print("  command:   all of find.py, including starting Python")
+    print(f"\n  {'search':<30}{'pattern':<28}{'matches':>8}{'in memory':>12}{'on disk':>12}{'command':>12}")
     for label, pattern in searches:
         elapsed, result = median_time(
             options.repeat, execute_search, pattern, forward, reverse
         )
-        matches = len(result["results"])
-        print(f"  {label:<30}{pattern:<28}{matches:>8,}{elapsed * 1000:>11.4f} ms")
+        times = "".join(f"{t * 1000:>12.4f}" for t in (elapsed, on_disk[pattern], command[pattern]))
+        print(f"  {label:<30}{pattern:<28}{len(result['results']):>8,}{times}")
 
     elapsed, found = median_time(options.repeat, scan_suffix, forward, suffix)
     label = "suffix without reversed index"
-    print(f"  {label:<30}{'*' + suffix:<28}{len(found):>8,}{elapsed * 1000:>11.4f} ms")
+    print(f"  {label:<30}{'*' + suffix:<28}{len(found):>8,}{elapsed * 1000:>12.4f}")
 
 
 if __name__ == "__main__":

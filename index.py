@@ -2,6 +2,8 @@
 import os
 import csv
 
+from find import INDEX_ENCODING, INDEX_FORMAT, escape_field
+
 # Resolve symlinks so the index is found from any working directory.
 BASE_DIR = os.path.dirname(os.path.realpath(__file__))
 DATA_DIR = os.environ.get('PALINDEX_DATA_DIR', os.path.join(BASE_DIR, 'data'))
@@ -27,6 +29,18 @@ def quick_sort(files):
         right = [x for x in files if x.search_file_name > pivot.search_file_name]
         return quick_sort(left) + middle + quick_sort(right)
 
+def write_index(path, files):
+    """Write files, already sorted by search key, in the format find.py reads."""
+    # Replace the old index only once the new one is complete, so a search
+    # running at the same time never sees half a file.
+    temp_path = path + '.tmp'
+    with open(temp_path, 'w', newline='', **INDEX_ENCODING) as csvfile:
+        writer = csv.writer(csvfile)
+        writer.writerow(['Search', 'Filename', 'Folder Location', INDEX_FORMAT, len(files)])
+        for file in files:
+            writer.writerow(map(escape_field, (file.search_file_name, file.filename, file.folder_location)))
+    os.replace(temp_path, path)
+
 def main():
     with open(LIST_PATH, 'r') as f:
         folders = [
@@ -50,21 +64,8 @@ def main():
     sorted_files = quick_sort(file_list)
     rev_sorted_files = quick_sort(rev_file_list)
 
-    with open(FORWARD_PATH, 'w', newline='') as csvfile:
-        fieldnames = ['Search', 'Filename', 'Folder Location']
-        writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
-
-        writer.writeheader()
-        for file in sorted_files:
-            writer.writerow({'Search': file.search_file_name, 'Filename': file.filename, 'Folder Location': file.folder_location})
-
-    with open(REVERSE_PATH, 'w', newline='') as csvfile:
-        fieldnames = ['Search', 'Filename', 'Folder Location']
-        writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
-
-        writer.writeheader()
-        for file in rev_sorted_files:
-            writer.writerow({'Search': file.search_file_name, 'Filename': file.filename, 'Folder Location': file.folder_location})
+    write_index(FORWARD_PATH, sorted_files)
+    write_index(REVERSE_PATH, rev_sorted_files)
 
 if __name__ == "__main__":
     main()
